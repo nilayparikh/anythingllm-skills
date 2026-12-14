@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Mintplex-Labs/anything-llm/refs/heads/master/server/utils/agents/imported-manifest.schema.json",
+  "active": true,
+  "hubId": "extract-job-description",
+  "name": "Extract Job Description",
+  "schema": "skill-1.0.0",
+  "version": "1.2.0",
+  "description": "Fetches a job page (or accepts pasted page text/HTML) and returns a complete, structured plain-text job description for application workflows. Reads JobPosting JSON-LD and page metadata first, then sections the visible text into role, company, location, work mode, employment type, seniority, salary, dates, summary, responsibilities, must-haves, nice-to-haves, tools, benefits, hiring process and company notes. Preserves the page's exact requirement wording and flags every field the page does not state; never invents a title, company, location, salary or requirement. Falls back to an explicit FETCH NEEDED brief when a page is login-walled, JavaScript-only or bot-blocked, so the agent can paste the visible text instead of guessing. Call again with `draft` plus the same source for deterministic checks: unsupported lines, changed numbers, role/company/location drift, missing fields and missing sections.",
+  "author": "local",
+  "license": "MIT",
+  "entrypoint": {
+    "file": "handler.js",
+    "params": {
+      "url": {
+        "description": "Job page URL. The handler tries to fetch and extract it. If the page blocks bots or needs a login, call again with `pageText` instead.",
+        "type": "string"
+      },
+      "pageText": {
+        "description": "Full visible page text or raw HTML copied from the job page. Use this when the URL cannot be fetched or the page is JavaScript-rendered. Content is extracted verbatim; placeholders are rejected.",
+        "type": "string"
+      },
+      "draft": {
+        "description": "Optional. A structured JD to review against `pageText` or `url`. When present, the skill runs deterministic checks instead of extraction.",
+        "type": "string"
+      }
+    }
+  },
+  "examples": [
+    {
+      "prompt": "@agent use extract-job-description on https://example.com/jobs/senior-platform-architect and give me the structured JD.",
+      "call": "{\"url\": \"https://example.com/jobs/senior-platform-architect\"}"
+    },
+    {
+      "prompt": "@agent use extract-job-description on this pasted job page. Here is the visible text: Senior Platform Architect at Globex, London. Responsibilities: lead platform strategy across Azure and AKS. Requirements: Kubernetes cluster design and upgrades at scale.",
+      "call": "{\"pageText\": \"Senior Platform Architect\\nGlobex\\nLondon\\n\\nResponsibilities\\n- Lead platform strategy across Azure and AKS.\\n\\nRequirements\\n- Kubernetes cluster design and upgrades at scale.\", \"url\": \"https://example.com/jobs/senior-platform-architect\"}"
+    },
+    {
+      "prompt": "@agent use extract-job-description to review this structured JD against the page I pasted.",
+      "call": "{\"draft\": \"<paste structured JD>\", \"pageText\": \"<paste page text or HTML>\"}"
+    }
+  ],
+  "setup_args": {},
+  "imported": true
+}

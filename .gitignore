@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Logs and coverage
+*.log
+coverage/
+tmp/
+dist/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+
+# Local AnythingLLM state
+storage/
+plugins/agent-skills/

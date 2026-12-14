@@ -1,0 +1,114 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Mintplex-Labs/anything-llm/refs/heads/master/server/utils/agents/imported-manifest.schema.json",
+  "active": true,
+  "hubId": "write-cover-letter",
+  "name": "Write Cover Letter",
+  "schema": "skill-1.0.0",
+  "version": "3.2.0",
+  "description": "Writes and reviews a 420-560 word cover letter from a resume, job description and optional fit assessment. Delivers the finished letter as a real .docx through AnythingLLM's built-in Document Generation tool (create-docx-file), not as a markdown block, and includes a manual Google Sans spec for hand-built files. Opens by explaining that a 20+ year CV is deliberately selective and focuses on the experience that maps to the role's scope; paraphrases what the job is asking in the candidate's own words; then separates direct matches from partial matches (toolset differs, principle transfers) and names the gaps with a concrete plan to close them. No To:/Re: memo labels: the contact block is followed by a two-line plain address block and a universal salutation. Bans company-directed promises, apologetic gap language and fabricated numbers, but allows an honest personal development plan in the gap section. Matches the resume's English variety and does not run a separate language pass unless you ask for one. Call again with `draft` for deterministic checks: career framing, role understanding, direct/partial/gap coverage, gap plan, word count, bullets, salutation, address lines, sign-off, contact block and numbers not in the resume.",
+  "author": "local",
+  "license": "MIT",
+  "entrypoint": {
+    "file": "handler.js",
+    "params": {
+      "resume": {
+        "description": "Full resume/CV text (plain text). The only source of facts; also used by review mode to catch fabricated numbers.",
+        "type": "string"
+      },
+      "jobDescription": {
+        "description": "Full job description text. Required for generation; optional when reviewing a draft.",
+        "type": "string"
+      },
+      "draft": {
+        "description": "Optional. An existing cover letter to review. When present, the skill runs deterministic review instead of generation.",
+        "type": "string"
+      },
+      "assessment": {
+        "description": "Optional. The completed assess-job-fit output. When supplied, its MET/PARTIAL/GAP requirement map is treated as authoritative and the letter is checked for alignment.",
+        "type": "string"
+      },
+      "candidateName": {
+        "description": "Optional. Full name for the contact block and signature. Falls back to CANDIDATE_NAME.",
+        "type": "string"
+      },
+      "candidateEmail": {
+        "description": "Optional. Email for the contact block. Falls back to CANDIDATE_EMAIL.",
+        "type": "string"
+      },
+      "candidatePhone": {
+        "description": "Optional. Mobile number for the contact block. Falls back to CANDIDATE_PHONE.",
+        "type": "string"
+      },
+      "linkedinUrl": {
+        "description": "Optional. LinkedIn profile URL or handle; normalized to linkedin.com/in/<id>. Falls back to LINKEDIN_URL.",
+        "type": "string"
+      },
+      "githubUrl": {
+        "description": "Optional. GitHub profile URL or handle; normalized to github.com/<user>. Falls back to GITHUB_URL.",
+        "type": "string"
+      }
+    }
+  },
+  "setup_args": {
+    "CANDIDATE_NAME": {
+      "type": "string",
+      "required": false,
+      "input": {
+        "type": "text",
+        "placeholder": "Jane Smith",
+        "hint": "Default name used in the contact block and signature."
+      }
+    },
+    "CANDIDATE_EMAIL": {
+      "type": "string",
+      "required": false,
+      "input": {
+        "type": "text",
+        "placeholder": "jane@example.com",
+        "hint": "Default email used in the contact block."
+      }
+    },
+    "CANDIDATE_PHONE": {
+      "type": "string",
+      "required": false,
+      "input": {
+        "type": "text",
+        "placeholder": "+1 555 010 0000",
+        "hint": "Default mobile number used in the contact block."
+      }
+    },
+    "LINKEDIN_URL": {
+      "type": "string",
+      "required": false,
+      "input": {
+        "type": "text",
+        "placeholder": "linkedin.com/in/janesmith",
+        "hint": "Default LinkedIn profile used in the contact block."
+      }
+    },
+    "GITHUB_URL": {
+      "type": "string",
+      "required": false,
+      "input": {
+        "type": "text",
+        "placeholder": "github.com/janedoe",
+        "hint": "Default GitHub profile used in the contact block."
+      }
+    }
+  },
+  "examples": [
+    {
+      "prompt": "@agent use write-cover-letter to write a cover letter for the Senior Platform Architect role. Resume: <paste resume>. Job description: <paste JD>. Fit assessment: <paste assess-job-fit output>.",
+      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"assessment\": \"<paste assessment>\", \"candidateName\": \"Jane Smith\", \"candidateEmail\": \"jane@example.com\", \"candidatePhone\": \"+1 555 010 0000\", \"linkedinUrl\": \"linkedin.com/in/janesmith\", \"githubUrl\": \"github.com/janedoe\"}"
+    },
+    {
+      "prompt": "@agent use write-cover-letter to write a cover letter without a named hiring manager. Resume: <paste resume>. Job description: <paste JD>.",
+      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\"}"
+    },
+    {
+      "prompt": "@agent use write-cover-letter to review this draft against the resume, job description and fit assessment. Draft: <paste cover letter>. Resume: <paste resume>. Job description: <paste JD>. Fit assessment: <paste assessment>.",
+      "call": "{\"draft\": \"<paste cover letter>\", \"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"assessment\": \"<paste assessment>\"}"
+    }
+  ],
+  "imported": true
+}

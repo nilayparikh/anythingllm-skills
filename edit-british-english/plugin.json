@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Mintplex-Labs/anything-llm/refs/heads/master/server/utils/agents/imported-manifest.schema.json",
+  "active": true,
+  "hubId": "edit-british-english",
+  "name": "Edit British English",
+  "schema": "skill-1.0.0",
+  "version": "1.3.0",
+  "description": "Explicit, opt-in British English (EN-GB) pass for business writing. Use only when the user explicitly asks for British English; never apply it automatically. Converts EN-GB spelling (organise, colour, centre), UK vocabulary (CV, mobile, postcode), dates (15 January 2026) and sign-offs, while protecting code, URLs, proper nouns and every number. Flags context-dependent traps (program/programme, licence/license) instead of guessing. Call again with `draft` to review: US spellings, vocabulary, date format, changed numbers or currency, forced Britishisms and hyperbole.",
+  "author": "local",
+  "license": "MIT",
+  "entrypoint": {
+    "file": "handler.js",
+    "params": {
+      "text": {
+        "description": "The business text to convert: email, CV, cover letter, proposal, chat message, blog post or web copy. Also the source of truth for review mode.",
+        "type": "string"
+      },
+      "draft": {
+        "description": "Optional. A converted draft to review. When present, the skill runs deterministic checks instead of generating a conversion brief.",
+        "type": "string"
+      },
+      "documentType": {
+        "description": "Optional. One of `email`, `cv`, `cover-letter` or `general`. Changes sign-off and date guidance only; never the content.",
+        "type": "string"
+      }
+    }
+  },
+  "setup_args": {},
+  "examples": [
+    {
+      "prompt": "@agent use edit-british-english to convert this client email to British English. Keep every fact and number unchanged.",
+      "call": "{\"text\": \"<paste email>\", \"documentType\": \"email\"}"
+    },
+    {
+      "prompt": "@agent use edit-british-english to make my CV use UK spelling and UK date formats.",
+      "call": "{\"text\": \"<paste CV>\", \"documentType\": \"cv\"}"
+    },
+    {
+      "prompt": "@agent use edit-british-english to review this converted cover letter and check I did not change any numbers.",
+      "call": "{\"text\": \"<paste original>\", \"draft\": \"<paste converted draft>\", \"documentType\": \"cover-letter\"}"
+    }
+  ],
+  "imported": true
+}

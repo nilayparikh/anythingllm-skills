@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Mintplex-Labs/anything-llm/refs/heads/master/server/utils/agents/imported-manifest.schema.json",
+  "active": true,
+  "hubId": "assess-job-fit",
+  "name": "Assess Job Fit",
+  "schema": "skill-1.0.0",
+  "version": "1.2.0",
+  "description": "Evidence-based resume-to-job-description assessment. Extracts must-have and nice-to-have requirements, maps every requirement to exact resume evidence, and returns a conservative 0-100 match score with a verdict, strengths, gaps, posting red flags, missing information and an application strategy. Reads structured scraped JDs (ROLE/COMPANY headers and MUST-HAVE/NICE-TO-HAVE sections) without treating tools or missing-field notes as requirements. Absence of evidence is a gap, never a guess; no resume fact is invented. Call again with `draft` to verify an assessment against the same resume and JD (score/verdict consistency, evidence quotes, gap honesty, omitted red flags). Pass the output to `write-cover-letter` as `assessment` for a consistent letter.",
+  "author": "local",
+  "license": "MIT",
+  "entrypoint": {
+    "file": "handler.js",
+    "params": {
+      "resume": {
+        "description": "Full resume/CV text (plain text). The only source of candidate facts and evidence.",
+        "type": "string"
+      },
+      "jobDescription": {
+        "description": "Full job description text. The source of requirements, seniority, location, salary, red flags and missing information.",
+        "type": "string"
+      },
+      "draft": {
+        "description": "Optional. A completed fit assessment to review. When present, the skill runs deterministic checks instead of generating.",
+        "type": "string"
+      }
+    }
+  },
+  "setup_args": {},
+  "examples": [
+    {
+      "prompt": "@agent use assess-job-fit to score my resume against this job description and tell me whether I should apply. Resume: <paste resume>. Job description: <paste JD>.",
+      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\"}"
+    },
+    {
+      "prompt": "@agent use assess-job-fit to compare my CV with this posting before I tailor anything. Resume: <paste CV>. Job description: <paste JD>.",
+      "call": "{\"resume\": \"<paste CV>\", \"jobDescription\": \"<paste JD>\"}"
+    },
+    {
+      "prompt": "@agent use assess-job-fit to review this assessment against my original resume and the job description. Draft: <paste assessment>. Resume: <paste resume>. Job description: <paste JD>.",
+      "call": "{\"draft\": \"<paste assessment>\", \"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\"}"
+    }
+  ],
+  "imported": true
+}
