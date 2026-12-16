@@ -27,8 +27,8 @@ agent skills for the job-application workflow:
 
 | Skill | Folder | Version | Inputs | Output |
 |---|---|---|---|---|
-| **Extract Job Description** | [`extract-job-description/`](extract-job-description/README.md) | 1.2.0 | `url` or `pageText`, optional `draft` | Structured JD between `--- JD START ---` / `--- JD END ---`; review verdict with `draft` |
-| **Assess Job Fit** | [`assess-job-fit/`](assess-job-fit/README.md) | 1.3.0 | `resume`, `jobDescription`, optional `draft` | Evidence-based score, verdict, authoritative requirement map, gaps, red flags; review verdict with `draft` |
+| **Extract Job Description** | [`extract-job-description/`](extract-job-description/README.md) | 1.3.0 | `url` or `pageText`, optional `draft` | Complete page dump between `--- JD START ---` / `--- JD END ---`: structured focused-job sections plus `PAGE CONTENT (verbatim)` with every visible page line, and `PAGE TYPE`; review verdict with `draft` |
+| **Assess Job Fit** | [`assess-job-fit/`](assess-job-fit/README.md) | 1.4.0 | `resume`, `jobDescription`, optional `draft` | Evidence-based score, verdict, authoritative requirement map, gaps, red flags; reads structured JD sections and raw `PAGE CONTENT` page dumps; review verdict with `draft` |
 | **Write Cover Letter** | [`write-cover-letter/`](write-cover-letter/README.md) | 6.0.0 | `resume`, `jobDescription`, optional `prompt`, required `assessment` in client-prompt mode, `clarifications`, `candidateName`, optional `draft` | Client-prompt mode: parsed prompt contract + explicit Resume × JD cross-section derived from `assess-job-fit` + prompt-specific brief; missing assessment returns `ASSESSMENT NEEDED`. Default mode: clarification questions first, then a 420–560 word DOCX brief starting `Dear Hiring Team,`; review verdict with `draft` |
 | **Edit British English** | [`edit-british-english/`](edit-british-english/README.md) | 1.3.0 | `text`, optional `documentType`, optional `draft` | EN-GB conversion brief; review verdict with `draft` |
 
@@ -206,7 +206,7 @@ or paste the visible page text/HTML:
 
   ```text
   ROLE / COMPANY / LOCATION / WORK MODE / EMPLOYMENT TYPE / SENIORITY /
-  SALARY / POSTED / CLOSES / SOURCE
+  SALARY / POSTED / CLOSES / SOURCE / PAGE TYPE
 
   ROLE SUMMARY
   KEY RESPONSIBILITIES
@@ -218,16 +218,23 @@ or paste the visible page text/HTML:
   HIRING PROCESS
   ABOUT THE COMPANY / ABOUT THE TEAM
   LEGAL / EEO
-  MISSING INFORMATION
+  PAGE CONTENT (verbatim)
   ```
 
-- Keeps the page's exact requirement wording. A field the page does not state is
-  `Not stated` and listed under `MISSING INFORMATION`; the skill never guesses a
+- Scrapes all visible page information into chat context: every visible page
+  line is retained verbatim in `PAGE CONTENT (verbatim)`, including other job
+  cards on search-results pages, applicant counts, recruiter metadata and
+  company notes. `PAGE TYPE` labels a single job page or a search-results page.
+- Structured sections for the focused job are added above `PAGE CONTENT` as a
+  reading aid when the page carries standard headings; if it does not, only
+  `PAGE CONTENT` is returned, so nothing is lost or merged into a misleading
+  summary.
+- Does not generate a missing-information section or judge what is absent.
+  Unstated header fields are simply `Not stated`; the skill never guesses a
   salary, upgrades a title, infers a company from the domain or converts a
-  currency.
-- If no standard headings exist, the whole cleaned JD is returned verbatim under
-  `FULL JOB DESCRIPTION (verbatim; no standard headings detected)` so nothing is
-  lost.
+  currency. `assess-job-fit` reads the retained page dump directly.
+- `TOOLS MENTIONED` is scoped to the focused job: other search-result cards and
+  the user's own saved-search keywords are not indexed as job tools.
 - Fetches are bounded: 15-second timeout, 8 MB response cap, status and content
   type checked before the body is read, and a 2 MB cap on pasted text.
 - Private, loopback, link-local, CGNAT and internal addresses are refused on the
@@ -235,9 +242,10 @@ or paste the visible page text/HTML:
 - Non-English pages are preserved in their own language; they are not reported
   as fetch failures.
 - Review mode (`draft` + the same `url`/`pageText`) checks role, company,
-  location, source, core sections, content fidelity, numbers, dates, currency,
-  missing-field accuracy and missing-field completeness. Paraphrasing,
-  invented lines, shifted dates and currency swaps block approval.
+  location, source, core page retention, page content completeness, listing
+  coverage on search-results pages, content fidelity, numbers, dates, currency,
+  tools accuracy and missing-field accuracy. Paraphrasing, invented lines,
+  dropped listings, shifted dates and currency swaps block approval.
 
 ### 2. Assess Job Fit
 
@@ -549,8 +557,10 @@ node .\tests\skills.test.js
 ```
 
 The suite mocks the AnythingLLM runtime and `fetch()`. It asserts manifest
-validity, JSON-LD and plain-text JD extraction, verbatim fallback, fetch guards,
-fit scoring, requirement evidence, gap and red-flag detection, cover-letter
+validity, JSON-LD and plain-text JD extraction, complete page retention,
+search-results detection and listing coverage, fetch guards, fit scoring,
+requirement evidence, gap and red-flag detection, page-dump requirement
+scanning, cover-letter
 clarification gate (gap, partial-match, missing-detail and thinnest-area
 questions), clarification answers as facts, direct `Dear Hiring Team,` opening,
 no letterhead rejection, DOCX output contract, career framing, role
@@ -622,6 +632,7 @@ See [SECURITY.md](SECURITY.md) for reporting.
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-16 | `extract-job-description` 1.3.0 · `assess-job-fit` 1.4.0 | `extract-job-description` now treats the page as a complete scrape: every visible line is retained verbatim in `PAGE CONTENT (verbatim)`, search-results pages are labelled with `PAGE TYPE` and all job cards are kept, and the generated missing-information section is removed. Tools are scoped to the focused job (other cards and saved-search keywords excluded). `assess-job-fit` reads raw `PAGE CONTENT` dumps: neutral headings such as `About the job` no longer stop the requirement scan, page metadata and other listings are skipped, emoji bullets are cleaned, and bonus points route to nice-to-have. Search-results extraction review checks page retention and listing coverage. |
 | 2026-12-16 | `assess-job-fit` 1.3.0 · `write-cover-letter` 6.0.0 | Fixed workflow `extract-job-description → assess-job-fit → write-cover-letter`. `assess-job-fit` recognises modern AI/platform terms (AI-SDLC, MLOps/LLMOps, RAG/retrieval, agentic AI, AI/data governance, infrastructure as code, reliability, architecture, platform engineering/strategy, technical leadership, cross-team enablement, testing/evaluation). `write-cover-letter` client-prompt mode now requires the `assess-job-fit` output as `assessment` and derives the Resume × JD cross-section from its authoritative Requirement Map and evidence quotes; missing or unparsable assessment returns `ASSESSMENT NEEDED`; removed the redundant `cross-section-resume-jd` skill and the `crossSection` parameter (7 parameters). Default mode unchanged. |
 | 2026-12-16 | `cross-section-resume-jd` 1.0.0 · `write-cover-letter` 5.0.0 | New Resume × JD cross-section skill: deterministic evidence matrix with exact resume quotes, `DIRECT` / `ADJACENT` / `GAP` / `UNVERIFIED` statuses, JD priority mapping, client-prompt contract parsing, placeholder resolution, prompt claims audit and do-not-claim list. `write-cover-letter` gains client-prompt mode (`prompt` + optional `crossSection`): runtime prompt controls format, structure, tone, salutation, headings and word range, never facts; explicit cross-section in every brief; prompt-specific review; default mode preserved. Superseded later the same day by the assessment-driven pipeline. |
 | 2026-12-14 | `assess-job-fit` 1.2.0 · `edit-british-english` 1.3.0 · `extract-job-description` 1.2.0 · `write-cover-letter` 3.2.0 | Initial public check-in. Verb-first skill rename; evidence and date fixes, unit/currency-aware number checks, review-map inversion checks, SSRF and fetch hardening, multi-posting JSON-LD selection, profile URL handling, assessment-gap blocking, document and test suite refresh. |

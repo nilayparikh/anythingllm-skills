@@ -8,9 +8,9 @@ into the installed skill folder.
 
 | Skill | Supported |
 |---|---|
-| assess-job-fit | 1.3.x |
+| assess-job-fit | 1.4.x |
 | edit-british-english | 1.3.x |
-| extract-job-description | 1.2.x |
+| extract-job-description | 1.3.x |
 | write-cover-letter | 6.0.x |
 
 ## Reporting a vulnerability

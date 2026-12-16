@@ -3,6 +3,47 @@
 All notable changes to these skills are recorded here. Versions are per skill
 because AnythingLLM installs each skill folder independently.
 
+## `extract-job-description` 1.3.0 · `assess-job-fit` 1.4.0 - 2026-12-16
+
+### Changed - `extract-job-description` 1.3.0
+
+- The extractor is now a complete page scrape instead of a filtered JD. Every
+  visible page line is retained verbatim in `PAGE CONTENT (verbatim)`,
+  including other job cards on search-results pages, applicant counts,
+  recruiter metadata and company notes. Structured heading sections for the
+  focused job are still added above it as a reading aid when the page states
+  them; when it does not, only `PAGE CONTENT` and `TOOLS MENTIONED` are emitted
+  (no merged role summary).
+- Removed the generated `MISSING INFORMATION` section. The skill no longer
+  judges what is missing; unstated header fields are marked `Not stated` and
+  the page text reaches the next prompt unchanged.
+- Added `PAGE TYPE` (`Single job page` or
+  `Multiple job listings / search results (N card signals)`) and job-card
+  detection. `TOOLS MENTIONED` is scoped to the focused job so other search
+  cards and the user's saved-search keywords are not indexed as job tools.
+- Extraction review replaces "Missing fields" and "Missing fields completeness"
+  with "Page content" and "Listing coverage"; "Core sections" accepts complete
+  `PAGE CONTENT`. `PAGE CONTENT` is capped at 2,000 lines and the notes say so
+  when capped.
+- `NEXT STEP` points to `assess-job-fit` and then `write-cover-letter`.
+
+### Changed - `assess-job-fit` 1.4.0
+
+- Reads raw `PAGE CONTENT (verbatim)` dumps from `extract-job-description`.
+  Structured requirement sections still take priority; when none exist
+  (prose-only ads, scraped search-results pages), the page dump is scanned in
+  free-text mode.
+- Neutral headings such as `About the job` no longer stop the requirement scan
+  inside a page dump; terminal headings (`BENEFITS`, `OTHER JOBS LISTED`,
+  `SEARCH CONTEXT`, `MISSING INFORMATION`) still do. Page metadata lines
+  (`PAGE TAG:`, `APPLICANTS:`, `JOB POSTER:`) and other job listings are
+  ignored. Leading emoji bullets are cleaned, and `Bonus points`-style lines
+  route to nice-to-have even inside a must-have list.
+- Added `non-negotiable` and colloquial list intros (`The kind of person I'm
+  after`) as requirement signals, and a stricter free-text cue set for page
+  dumps so prose such as "I'm working with a UK data company" is not treated as
+  a requirement.
+
 ## `assess-job-fit` 1.3.0 · `write-cover-letter` 6.0.0 — 2026-12-16
 
 ### Changed — fixed pipeline

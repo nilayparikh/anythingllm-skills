@@ -949,6 +949,35 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
 
     const missing = await handler.call(ctx, { resume: "", jobDescription: "" });
     assert.ok(missing.includes("JOB FIT ASSESSMENT SKILL - INPUT NEEDED"), "fit: no input asks for resume and JD");
+
+    // Page-dump JDs (PAGE CONTENT from extract-job-description) are scanned
+    // without stopping on neutral headings, metadata or other listings.
+    const pageJd = [
+      "ROLE: Senior Staff AI Engineer",
+      "COMPANY: Globex",
+      "TOOLS MENTIONED",
+      "- AWS",
+      "",
+      "PAGE CONTENT (verbatim)",
+      "- SOURCE",
+      "- Page title: Jobs | Example",
+      "- PAGE TAG: Your profile matches the required qualifications well",
+      "- About the job",
+      "- We are hiring a Senior Staff AI Engineer to build agentic AI in production.",
+      "- The kind of person I'm after:",
+      "- 👉 Agentic AI systems taken into production. This is the non-negotiable",
+      "- 👉 Tech lead experience: shaping architecture and helping other engineers grow",
+      "- 👉 Bonus points for React, TypeScript and Tailwind",
+      "- 💰 £120,000 - £150,000 + equity",
+      "- OTHER JOBS LISTED ON THIS RESULTS PAGE",
+      "- Staff AI Engineer | Bluefish | United Kingdom (Remote) | 250K GBP/yr | Easy Apply",
+    ].join("\n");
+    const pageFit = await handler.call(ctx, { resume, jobDescription: pageJd });
+    assert.ok(/\[(?:MET|PARTIAL|GAP|UNVERIFIED)\] Agentic AI systems taken into production/.test(pageFit), "fit page dump: non-negotiable bullet mapped");
+    assert.ok(pageFit.includes("Tech lead experience: shaping architecture"), "fit page dump: neutral heading does not stop the scan");
+    assert.ok(/## Nice-to-have[\s\S]*Bonus points for React/.test(pageFit), "fit page dump: bonus bullet goes to nice-to-have");
+    assert.ok(!pageFit.includes("PAGE TAG") && !pageFit.includes("required qualifications well"), "fit page dump: page metadata is not a requirement");
+    assert.ok(!/Requirement Map[\s\S]*Bluefish/.test(pageFit), "fit page dump: other job listings are not requirements");
     const placeholder = await handler.call(ctx, { resume: "<paste resume here>", jobDescription });
     assert.ok(placeholder.includes("INPUT NEEDED"), "fit: placeholder resume rejected");
 
@@ -1024,18 +1053,65 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
       "jd: exact requirement wording retained"
     );
     assert.ok(plainOut.includes("KEY RESPONSIBILITIES") && plainOut.includes("- You will lead platform strategy"), "jd: 'you will' line moved to responsibilities");
-    assert.ok(plainOut.includes("MISSING INFORMATION") && plainOut.includes("Employment type not stated"), "jd: missing fields flagged");
+    assert.ok(plainOut.includes("PAGE CONTENT (verbatim)") && plainOut.includes("You will lead platform strategy"), "jd: complete visible page retained verbatim");
+    assert.ok(plainOut.includes("PAGE TYPE: Single job page"), "jd: page type stated");
+    assert.ok(!plainOut.includes("MISSING INFORMATION"), "jd: no missing-information section is generated");
 
     const fallback = await handler.call(ctx, { pageText: fallbackJobText });
     assert.ok(fallback.includes("ROLE: Data Platform Engineer") && fallback.includes("COMPANY: Acme Data Ltd"), "jd fallback: labelled fields");
     assert.ok(fallback.includes("SALARY: £65,000 - £80,000 per year") && fallback.includes("CLOSES: 31 January 2026"), "jd fallback: salary and closing date");
-    assert.ok(fallback.includes("FULL JOB DESCRIPTION (verbatim; no standard headings detected)"), "jd fallback: verbatim section");
+    assert.ok(fallback.includes("PAGE CONTENT (verbatim)"), "jd fallback: complete page content section");
     assert.ok(fallback.includes("- You have 5+ years of data engineering experience."), "jd fallback: every line kept");
     assert.ok(fallback.includes("- SQL") && fallback.includes("- Kafka") && fallback.includes("- Airflow"), "jd fallback: tools index");
     const fallbackBlock = fallback.split("--- JD START ---")[1].split("--- JD END ---")[0].trim();
     const fallbackReview = await handler.call(ctx, { draft: fallbackBlock, pageText: fallbackJobText });
-    assert.ok(fallbackReview.includes("JOB DESCRIPTION REVIEW — APPROVED"), "jd review: verbatim fallback block approved");
-    assert.ok(/\[PASS\] Core sections: full JD present/.test(fallbackReview), "jd review: verbatim JD accepted as core sections");
+    assert.ok(fallbackReview.includes("JOB DESCRIPTION REVIEW — APPROVED"), "jd review: page content block approved");
+    assert.ok(/\[PASS\] Core sections: complete page content retained/.test(fallbackReview), "jd review: complete page content accepted as core sections");
+    assert.ok(/\[PASS\] Page content/.test(fallbackReview), "jd review: full page retention checked");
+
+    const searchPage = [
+      "Jobs | Example",
+      "ROLE: Senior Staff AI Engineer",
+      "COMPANY: Talent Agency",
+      "LOCATION: United Kingdom",
+      "WORK MODE: Remote",
+      "",
+      "FULL JOB DESCRIPTION",
+      "About the job",
+      "A UK data company is hiring a Senior Staff AI Engineer.",
+      "",
+      "OTHER JOBS LISTED ON THIS RESULTS PAGE",
+      "Principal AI Engineer | Build-AI | London (Hybrid) | 120K GBP/yr | Easy Apply | Posted 1 week ago",
+      "Lead Data Architect (AI) | Harnham | London Area (Hybrid) | 170K GBP/yr | Actively reviewing applicants | Posted 3 weeks ago",
+      "AI Engineering Lead | Oliver Bernard | United Kingdom (Remote) | 80K GBP/yr - 100K GBP/yr | Easy Apply | Posted 1 week ago",
+    ].join("\n");
+    const searchOut = await handler.call(ctx, { pageText: searchPage });
+    assert.ok(searchOut.includes("PAGE TYPE: Multiple job listings / search results"), "jd: search results page detected");
+    assert.ok(searchOut.includes("Principal AI Engineer | Build-AI | London (Hybrid) | 120K GBP/yr"), "jd: other job card retained");
+    assert.ok(searchOut.includes("Lead Data Architect (AI) | Harnham") && searchOut.includes("170K GBP/yr"), "jd: all search-result details retained");
+    assert.ok(!searchOut.includes("MISSING INFORMATION"), "jd: search page gets no missing-information section");
+    const searchBlock = searchOut.split("--- JD START ---")[1].split("--- JD END ---")[0].trim();
+    const searchReview = await handler.call(ctx, { draft: searchBlock, pageText: searchPage });
+    assert.ok(searchReview.includes("JOB DESCRIPTION REVIEW — APPROVED"), "jd review: search results block approved");
+    assert.ok(/\[PASS\] Listing coverage: 3 of 3/.test(searchReview), "jd review: all listing cards retained");
+
+    const structuredSearchPage = [
+      "Senior Staff AI Engineer at Talent Agency",
+      "Location: United Kingdom (Remote)",
+      "",
+      "KEY RESPONSIBILITIES",
+      "- Lead technical architecture for the core AI team.",
+      "",
+      "MUST-HAVE REQUIREMENTS",
+      "- Production agentic AI systems.",
+      "",
+      "OTHER JOBS LISTED ON THIS RESULTS PAGE",
+      "Principal AI Engineer | Build-AI | London (Hybrid) | Easy Apply | Posted 1 week ago",
+      "AI Engineering Lead | Oliver Bernard | United Kingdom (Remote) | Easy Apply | Posted 1 week ago",
+    ].join("\n");
+    const structuredSearchOut = await handler.call(ctx, { pageText: structuredSearchPage });
+    assert.ok(structuredSearchOut.includes("PAGE CONTENT (verbatim)") && structuredSearchOut.includes("- Principal AI Engineer | Build-AI"), "jd: page content section retains other listings");
+    assert.ok(structuredSearchOut.includes("KEY RESPONSIBILITIES") && structuredSearchOut.includes("- Production agentic AI systems."), "jd: structured sections kept alongside page content");
 
     const badDraft = [
       "ROLE: Staff Platform Architect",
@@ -1116,7 +1192,7 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
     const draftPlaceholder = await handler.call(ctx, { draft: "<paste structured JD here>", pageText: pastedJobText });
     assert.ok(draftPlaceholder.includes("INPUT NEEDED"), "jd review: placeholder draft rejected");
 
-    console.log("PASS extract-job-description: JSON-LD, plain text, verbatim fallback, fetch guards, review (fabrication, numbers, currency, tools)");
+    console.log("PASS extract-job-description: JSON-LD, plain text, complete page retention, search-results coverage, fetch guards, review (fabrication, numbers, currency, tools)");
   }
 
   // ------------------------------------------------------- regression guards

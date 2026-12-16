@@ -224,10 +224,14 @@ const RED_FLAGS = [
   },
 ];
 
-const MUST_HEADING = /^(?:must[- ]haves?|requirements?|required(?: qualifications?| skills?)?|qualifications?|what (?:you(?:'| wi)ll need|we(?:'re| are) looking for)|essential(?: requirements)?|minimum(?: requirements?| qualifications?)?|you have|who you are|about you|your profile|experience(?: required)?|skills?(?: and| &)? experience)\b/i;
+const MUST_HEADING = /^(?:must[- ]haves?|requirements?|required(?: qualifications?| skills?)?|qualifications?|what (?:you(?:'| wi)ll need|we(?:'re| are) looking for)|the kind of person (?:i'?m|we'?re|we are) (?:after|looking for)|essential(?: requirements)?|minimum(?: requirements?| qualifications?)?|you have|who you are|about you|your profile|experience(?: required)?|skills?(?: and| &)? experience)\b/i;
 const NICE_HEADING = /^(?:nice[- ]to[- ]haves?|preferred(?: qualifications)?|bonus(?: points)?|desirable|good to have|advantage(?:ous)?|plus(?:es)?)\b/i;
-const STOP_HEADING = /^(?:role summary|key responsibilities|responsibilities|what you(?:'| wi)ll do|the role|in this role|day[- ]to[- ]day|benefits?|perks?|benefits and package|compensation|salary|pay|location|work mode|employment type|job type|contract type|seniority|posted|closes|closing date|deadline|department|reporting to|start date|about(?: (?:us|the (?:company|team|role)))?|why (?:join|work)|how to apply|hiring process|tools mentioned|skills and technologies|technical stack|tech stack|missing information|full job description|extraction notes|source|equal opportunity|our (?:mission|values))\b/i;
-const REQUIREMENT_CUE = /\b(?:must|required|requirements?|experience|proficien\w*|knowledge|familiar\w*|ability|skills?|expertise|background|degree|years?|hands[- ]on|track record|understanding|working with|competenc\w*|certif\w*)\b/i;
+const STOP_HEADING = /^(?:role summary|key responsibilities|responsibilities|what you(?:'| wi)ll do|the role|in this role|day[- ]to[- ]day|benefits?|perks?|benefits and package|compensation|salary|pay|location|work mode|employment type|job type|contract type|seniority|posted|closes|closing date|deadline|department|reporting to|start date|about(?: (?:us|the (?:company|team|role|job)))?|why (?:join|work)|how to apply|hiring process|tools mentioned|skills and technologies|technical stack|tech stack|missing information|full job description|extraction notes|source|equal opportunity|our (?:mission|values))\b/i;
+const PAGE_HEADING = /^(?:page content|full job description)\b/i;
+const TERMINAL_HEADING = /^(?:benefits?|perks?|benefits and package|compensation|salary|pay|equal opportunity|legal|privacy|how to apply|hiring process|missing information|other jobs|search context|saved search|extraction notes|similar jobs|related jobs)\b/i;
+const NICE_PREFIX = /^(?:bonus(?: points)?|nice[- ]to[- ]haves?|preferred|desirable|plus|a plus|good to have|advantageous)\b/i;
+const REQUIREMENT_CUE = /\b(?:must|required|requirements?|non[- ]negotiable|experience|proficien\w*|knowledge|familiar\w*|ability|skills?|expertise|background|degree|years?|hands[- ]on|track record|understanding|working with|competenc\w*|certif\w*)\b/i;
+const PAGE_CUE = /\b(?:must|required|requirements?|non[- ]negotiable|experience|proficien\w*|knowledge|familiar\w*|ability|skills?|expertise|background|degree|years?|hands[- ]on|track record|understanding|competenc\w*|certif\w*)\b/i;
 
 const STOPWORDS = new Set(
   ("a an and are as at be been being but by can could do does for from had has have if in into is it its may might more most must needed of on or our over per please plus required requirements role should so some such than that the their them then there these they this those through to under up us use used using via was we were what when where which while who will with within without work working years year you your candidate ideal successful strong ability experience skills skill knowledge excellent good great familiarity understanding background proven demonstrated hands-on etc").split(/\s+/)
@@ -319,6 +323,7 @@ function cleanLine(line) {
     .replace(/<[^>]{0,200}>/g, " ")
     .replace(/\s+/g, " ")
     .replace(/^[\s#>*•·▪◦●\-–—]+/, "")
+    .replace(/^(?:[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{20E3}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}]\s*)+/u, "")
     .trim();
 }
 
@@ -353,6 +358,7 @@ function inferKind(text) {
 
 function looksLikeRequirement(text) {
   if (REQUIREMENT_CUE.test(text)) return true;
+  if (NICE_PREFIX.test(text)) return true;
   return /^(?:you (?:have|bring|need)|we (?:need|require)|the ideal candidate)\b/i.test(text);
 }
 
@@ -400,11 +406,25 @@ function extractRequirements(jd) {
       }
     }
 
+    if (PAGE_HEADING.test(line)) {
+      if (section !== "page") section = out.length > 0 ? "stop" : "page";
+      continue;
+    }
+    if (section === "page" && TERMINAL_HEADING.test(line)) {
+      section = "stop";
+      continue;
+    }
+
     const heading = headingKind(line);
     if (heading) {
+      // Inside a raw page dump, neutral headings such as "About the job" must
+      // not end the scan; only terminal sections (benefits, other jobs) do.
+      if (section === "page" && heading === "stop") continue;
       section = heading;
       continue;
     }
+
+    if (section === "page" && /^[A-Z][A-Z /&()'-]{2,30}:\s/.test(line)) continue;
 
     if (/^(?:responsibilities|what you(?:'| wi)ll do|the role|in this role|day[- ]to[- ]day|we offer|we provide|benefits include|perks include|you(?:'| wi)ll get)\b/i.test(line) ||
         /^(?:you will|you'll|you would)\s+(?!need\b|require\b|have\b|bring\b)/i.test(line)) {
@@ -414,11 +434,16 @@ function extractRequirements(jd) {
 
     if (section === "stop") continue;
     if (NON_REQUIREMENT.test(line)) {
-      section = "stop";
+      if (section !== "page") section = "stop";
       continue;
     }
     if (section === "must" || section === "nice") {
-      add(line, section, true);
+      const kind = section === "must" && NICE_PREFIX.test(line) ? "nice" : section;
+      add(line, kind, true);
+      continue;
+    }
+    if (section === "page") {
+      if (PAGE_CUE.test(line) || NICE_PREFIX.test(line)) add(line, inferKind(line), false);
       continue;
     }
     if (looksLikeRequirement(line)) add(line, inferKind(line), false);

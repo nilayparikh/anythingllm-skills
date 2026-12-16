@@ -9,7 +9,10 @@ const FETCH_TIMEOUT_MS = 15000;
 const MAX_FETCH_BYTES = 8 * 1024 * 1024;
 const MAX_PAGE_TEXT_CHARS = 2 * 1024 * 1024;
 const MAX_SOURCE_CHARS = 60000;
+const MAX_PAGE_LINES = 2000;
 const MAX_ITEMS = 100;
+const PAGE_CONTENT_LABEL = "PAGE CONTENT (verbatim)";
+const JOB_CARD_SIGNAL = /\b(?:verified job|easy apply|actively reviewing applicants|be an early applicant|you(?:'|’)d be a top applicant|applicants?|posted \d+ (?:hour|day|week|month)s? ago)\b/i;
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -1333,6 +1336,44 @@ function jdSignal(lines) {
   return { ok: count >= 2, length: text.length, signalCount: count };
 }
 
+function focusedTechText(lines) {
+  // Other search-result cards and the user's own saved-search keywords are
+  // page context, not technologies named for the focused job.
+  const stop = /^(?:other jobs(?: listed)?|search context|saved search|your search|missing information|extraction notes)\b/i;
+  const out = [];
+  for (const line of lines) {
+    if (stop.test(line)) break;
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+function pageContextLines(lines) {
+  const out = [];
+  let capped = false;
+  for (const raw of lines) {
+    const cleaned = cleanLine(raw);
+    if (!cleaned || isChrome(cleaned)) continue;
+    if (out.length >= MAX_PAGE_LINES) {
+      capped = true;
+      break;
+    }
+    uniquePush(out, cleaned);
+  }
+  return { lines: out, capped };
+}
+
+function countJobCards(lines) {
+  let count = 0;
+  for (const line of lines) {
+    const text = oneLine(line, 500);
+    if (!text) continue;
+    if (JOB_CARD_SIGNAL.test(text)) count += 1;
+    else if (/\|/.test(text) && ROLE_WORDS.test(text) && /\b(?:remote|hybrid|on[- ]?site|united kingdom|area|london|city)\b/i.test(text)) count += 1;
+  }
+  return count;
+}
+
 function introSummary(parsed, role, company) {
   const items = parsed.intro.filter((line) => {
     if (!line || isChrome(line)) return false;
@@ -1440,18 +1481,18 @@ function buildExtract(input) {
   const core = (parsed.sections.responsibilities || []).length + (parsed.sections.requirements || []).length;
   const fullFallback = core === 0;
 
-  const fullText = [];
-  if (fullFallback) {
-    for (const line of allLines) {
-      const cleaned = cleanLine(line);
-      if (!cleaned || isChrome(cleaned)) continue;
-      uniquePush(fullText, cleaned);
-      if (fullText.length >= 250) break;
-    }
-  }
+  // Every visible page line is retained. Structured sections above it are a
+  // reading aid; the raw page context is what the next prompt should trust.
+  const pageContext = pageContextLines(allLines);
+  const pageLines = pageContext.lines;
+  const fullText = fullFallback ? pageLines : [];
+  const jobCardCount = countJobCards(pageLines);
+  const pageType = jobCardCount >= 2
+    ? `Multiple job listings / search results (${jobCardCount} card signals)`
+    : "Single job page";
 
   const techSource = fullFallback
-    ? fullText.join("\n")
+    ? focusedTechText(pageLines)
     : Object.values(parsed.sections).flat().join("\n");
   const tools = techFrom(techSource);
 
@@ -1466,6 +1507,7 @@ function buildExtract(input) {
     ["POSTED", posted],
     ["CLOSES", closes],
     ["SOURCE", input.url || "Pasted page text"],
+    ["PAGE TYPE", pageType],
   ];
 
   const sectionLines = [];
@@ -1480,44 +1522,20 @@ function buildExtract(input) {
     sectionLines.push("");
   };
 
-  if (fullFallback) {
-    section("FULL JOB DESCRIPTION (verbatim; no standard headings detected)", fullText);
-  } else {
+  if (!fullFallback) {
     if (summary) section("ROLE SUMMARY", [summary], true);
     if (parsed.sections.responsibilities) section("KEY RESPONSIBILITIES", parsed.sections.responsibilities);
     if (parsed.sections.requirements) section("MUST-HAVE REQUIREMENTS", parsed.sections.requirements);
     if (parsed.sections.preferred) section("NICE-TO-HAVE REQUIREMENTS", parsed.sections.preferred);
     if (parsed.sections.skills) section("SKILLS AND TECHNOLOGIES (as stated)", parsed.sections.skills);
-    if (tools.length) section("TOOLS MENTIONED", tools);
     if (parsed.sections.benefits) section("BENEFITS AND PACKAGE", parsed.sections.benefits);
     if (parsed.sections.process) section("HIRING PROCESS", parsed.sections.process);
     if (parsed.sections.about) section("ABOUT THE COMPANY", parsed.sections.about, true);
     if (parsed.sections.team) section("ABOUT THE TEAM", parsed.sections.team, true);
     if (parsed.sections.legal) section("LEGAL / EEO", parsed.sections.legal);
   }
-  if (fullFallback && tools.length) section("TOOLS MENTIONED", tools);
-
-  const missing = [];
-  const fieldLabels = Object.fromEntries(FIELD_DEFS.map((def) => [def.key, def.label]));
-  for (const key of ["role", "company", "location", "workMode", "employmentType", "seniority", "salary", "posted", "closes"]) {
-    const value = { role, company, location, workMode, employmentType, seniority, salary, posted, closes }[key];
-    if (value === "Not stated") missing.push(fieldLabels[key]);
-  }
-  const sectionMissing = [
-    ["summary", "Role summary"],
-    ["responsibilities", "Responsibilities"],
-    ["requirements", "Must-have requirements"],
-    ["preferred", "Nice-to-have requirements"],
-    ["benefits", "Benefits or package"],
-    ["process", "Hiring process"],
-  ];
-  if (!fullFallback) {
-    for (const [key, label] of sectionMissing) {
-      if (key === "summary" ? !summary : !parsed.sections[key]) missing.push(label);
-    }
-    if (!parsed.sections.skills && tools.length === 0) missing.push("Skills or technologies");
-    if (!parsed.sections.about && !parsed.sections.team) missing.push("Company or team description");
-  }
+  if (tools.length) section("TOOLS MENTIONED", tools);
+  if (pageLines.length) section(PAGE_CONTENT_LABEL, pageLines);
 
   const notes = [];
   if (input.fetchNote) notes.push(input.fetchNote);
@@ -1528,10 +1546,18 @@ function buildExtract(input) {
       : `The page publishes ${ld.count} JobPosting blocks; the one matching the visible title was used.`);
   }
   if (fullFallback) {
-    notes.push("No standard responsibilities/requirements headings were detected. The full page text is included verbatim, so nothing was dropped; write-cover-letter can still map requirements from it.");
+    notes.push("No standard responsibilities/requirements headings were detected. PAGE CONTENT is the complete visible page text, so nothing was dropped; assess-job-fit can still map requirements from it.");
+  } else if (pageLines.length) {
+    notes.push("PAGE CONTENT is the complete visible page text, including any other job cards, search-result rows, applicant data or company notes. Structured sections above it are a reading aid; nothing was dropped.");
+  }
+  if (jobCardCount >= 2) {
+    notes.push(`The page contains multiple job listings (${jobCardCount} card signals). The header fields describe the focused job; PAGE CONTENT retains every card and listing on the page.`);
+  }
+  if (pageContext.capped) {
+    notes.push(`PAGE CONTENT was capped at ${MAX_PAGE_LINES.toLocaleString("en")} lines to keep the output readable. The live page may contain more; check it before applying.`);
   }
   if (input.truncated) notes.push("The page text was truncated to keep the extraction bounded; check the live page for anything missed.");
-  notes.push("Section grouping is a reading aid; every bullet is text found on the page. Nothing was invented.");
+  notes.push("Section grouping is a reading aid; every line is text found on the page. Nothing was invented.");
   notes.push("Verify ROLE, COMPANY and LOCATION against the live page before sending an application.");
 
   const jd = [];
@@ -1539,12 +1565,6 @@ function buildExtract(input) {
   for (const [label, value] of fieldsForJd) jd.push(`${label}: ${value}`);
   jd.push("");
   jd.push(...sectionLines);
-  jd.push("MISSING INFORMATION");
-  if (missing.length) {
-    for (const item of missing) jd.push(`- ${item} not stated in the page.`);
-  } else {
-    jd.push("- No material fields are missing.");
-  }
   jd.push("--- JD END ---");
 
   const title = `JOB DESCRIPTION EXTRACT — ${role}${company !== "Not stated" ? ` at ${company}` : ""}`;
@@ -1558,7 +1578,7 @@ function buildExtract(input) {
     "EXTRACTION NOTES (not part of the JD)",
     ...notes.map((note) => `- ${note}`),
     "",
-    "NEXT STEP: copy only the text between --- JD START --- and --- JD END --- into the `jobDescription` input for write-cover-letter. To verify an edited or LLM-structured JD, call this skill again with `draft` and the same `url` or `pageText`.",
+    "NEXT STEP: copy only the text between --- JD START --- and --- JD END --- into the `jobDescription` input for assess-job-fit, then pass the assessment and this JD to write-cover-letter. To verify an edited or LLM-structured JD, call this skill again with `draft` and the same `url` or `pageText`.",
   ].filter((line) => line !== null && line !== undefined).join("\n");
 
   const signal = jdSignal(fullFallback ? fullText : [...sectionLines, summary, ...fieldsForJd.map(([, value]) => value)]);
@@ -1576,7 +1596,8 @@ function buildExtract(input) {
     summary,
     fullFallback,
     signal,
-    missing,
+    pageType,
+    jobCardCount,
     notes,
     sectionLines,
     fieldsForJd,
@@ -1604,7 +1625,8 @@ const REVIEW_SECTIONS = {
   "legal": "legal",
   "full job description (verbatim; no standard headings detected)": "full",
   "full job description": "full",
-  "missing information": "missing",
+  "page content (verbatim)": "page",
+  "page content": "page",
 };
 
 function reviewSectionKey(text) {
@@ -1624,7 +1646,7 @@ function parseDraft(draft) {
     if (/^---\s*JD START\s*---$/i.test(line) || /^---\s*JD END\s*---$/i.test(line)) continue;
     if (/^(?:JOB DESCRIPTION EXTRACT|Retrieval:|EXTRACTION NOTES|NEXT STEP)/i.test(line)) continue;
 
-    const field = line.match(/^(ROLE|COMPANY|LOCATION|WORK MODE|EMPLOYMENT TYPE|SENIORITY|SALARY|POSTED|CLOSES|SOURCE)\s*:\s*(.*)$/i);
+    const field = line.match(/^(ROLE|COMPANY|LOCATION|WORK MODE|EMPLOYMENT TYPE|SENIORITY|SALARY|POSTED|CLOSES|SOURCE|PAGE TYPE)\s*:\s*(.*)$/i);
     if (field) {
       fields[field[1].toUpperCase()] = oneLine(field[2], 400);
       continue;
@@ -1635,7 +1657,7 @@ function parseDraft(draft) {
       if (!item) continue;
       if (!sections[current]) sections[current] = [];
       sections[current].push(item);
-      if (current !== "missing" && current !== "tools") content.push(item);
+      if (current !== "tools") content.push(item);
       continue;
     }
 
@@ -1660,7 +1682,7 @@ function parseDraft(draft) {
       if (item) {
         if (!sections[current]) sections[current] = [];
         sections[current].push(item);
-        if (current !== "missing" && current !== "tools") content.push(item);
+        if (current !== "tools") content.push(item);
       }
       continue;
     }
@@ -1669,7 +1691,7 @@ function parseDraft(draft) {
     if (!item) continue;
     if (!sections[current]) sections[current] = [];
     sections[current].push(item);
-    if (current !== "missing" && current !== "tools") content.push(item);
+    if (current !== "tools") content.push(item);
   }
   return { fields, sections, content };
 }
@@ -1778,43 +1800,48 @@ function buildReview(draft, sourceText, sourceUrl, fetchNote, extracted) {
   const hasResponsibilities = (parsed.sections.responsibilities || []).length > 0;
   const hasRequirements = (parsed.sections.requirements || []).length > 0;
   const hasFull = (parsed.sections.full || []).length > 0;
-  const coreOk = hasFull || (hasResponsibilities && hasRequirements);
+  const hasPage = (parsed.sections.page || []).length > 0;
+  const coreOk = hasPage || hasFull || (hasResponsibilities && hasRequirements);
   add(
     coreOk ? "PASS" : "FAIL",
     "Core sections",
     coreOk
-      ? hasFull ? "full JD present" : `${parsed.sections.responsibilities.length} responsibility line(s), ${parsed.sections.requirements.length} must-have line(s)`
-      : "missing KEY RESPONSIBILITIES and MUST-HAVE REQUIREMENTS (or FULL JOB DESCRIPTION)",
-    coreOk ? null : "Add the responsibilities and must-have requirements from the page, or include the full verbatim JD. Do not invent sections."
+      ? hasPage
+        ? `complete page content retained (${parsed.sections.page.length} verbatim line(s))`
+        : hasFull
+          ? "full JD present"
+          : `${parsed.sections.responsibilities.length} responsibility line(s), ${parsed.sections.requirements.length} must-have line(s)`
+      : "missing PAGE CONTENT and structured responsibilities/requirements",
+    coreOk ? null : "Retain the complete visible page in PAGE CONTENT, or include the responsibilities and must-have requirements from the page. Do not invent sections."
   );
 
-  const missingSection = parsed.sections.missing || [];
+  const pageSection = parsed.sections.page || [];
+  const fullSection = parsed.sections.full || [];
+  const rawSection = pageSection.length ? pageSection : fullSection;
+  const rawLabel = pageSection.length ? "PAGE CONTENT" : "FULL JOB DESCRIPTION";
   add(
-    missingSection.length ? "PASS" : "FAIL",
-    "Missing fields",
-    missingSection.length ? `${missingSection.length} item(s) listed in MISSING INFORMATION` : "no MISSING INFORMATION section",
-    missingSection.length ? null : "Add a MISSING INFORMATION section that lists every field the page does not state."
-  );
-
-  const fieldLabel = Object.fromEntries(FIELD_DEFS.map((def) => [def.key.toUpperCase(), def.label]));
-  const expectedMissing = ["ROLE", "COMPANY", "LOCATION", "WORK MODE", "EMPLOYMENT TYPE", "SENIORITY", "SALARY", "POSTED", "CLOSES"]
-    .filter((key) => notStated(get(key)));
-  const missingBlob = normalize(missingSection.join(" "));
-  const unlistedMissing = expectedMissing.filter((key) => {
-    const label = fieldLabel[key] || key;
-    const short = label.split(/\s+/)[0];
-    return !missingBlob.includes(normalize(label)) && !missingBlob.includes(normalize(short));
-  });
-  add(
-    unlistedMissing.length === 0 ? "PASS" : "FAIL",
-    "Missing fields completeness",
-    unlistedMissing.length === 0
-      ? `every Not stated field is listed (${expectedMissing.length})`
-      : `not listed in MISSING INFORMATION: ${unlistedMissing.map((key) => fieldLabel[key] || key).join(", ")}`,
-    unlistedMissing.length === 0
+    rawSection.length ? "PASS" : "FAIL",
+    "Page content",
+    rawSection.length
+      ? `${rawSection.length} verbatim page line(s) retained in ${rawLabel}`
+      : "no PAGE CONTENT or FULL JOB DESCRIPTION section",
+    rawSection.length
       ? null
-      : "List every field the page does not state. A single generic item is not enough."
+      : "Retain every visible page line verbatim in a PAGE CONTENT section. Do not summarise, filter or drop listings."
   );
+
+  const expectedCards = Number(extracted.jobCardCount) || 0;
+  if (expectedCards >= 2) {
+    const draftCards = countJobCards(rawSection);
+    add(
+      draftCards >= expectedCards ? "PASS" : "FAIL",
+      "Listing coverage",
+      `${draftCards} of ${expectedCards} job-card signal(s) retained`,
+      draftCards >= expectedCards
+        ? null
+        : "Retain every job card or search-result row from the page. Do not keep only the focused job."
+    );
+  }
 
   const extraFieldValues = ["WORK MODE", "EMPLOYMENT TYPE", "SENIORITY", "SALARY", "POSTED", "CLOSES"]
     .map((key) => get(key))

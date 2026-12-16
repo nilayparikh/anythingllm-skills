@@ -132,6 +132,18 @@ requirement lines are split into separate requirements, and `TOOLS MENTIONED`,
 `ABOUT THE COMPANY` are treated as non-requirement sections. That keeps tools
 and missing-field notes out of the score.
 
+Raw `PAGE CONTENT (verbatim)` dumps from `extract-job-description` are also read
+directly. When structured requirement sections exist, the page dump is skipped
+to avoid duplicates. When they do not (prose-only ads and scraped search-results
+pages), the skill scans the page dump in free-text mode: neutral headings such
+as `About the job` do not end the scan, page metadata lines (`PAGE TAG:`,
+`APPLICANTS:`, `JOB POSTER:` and similar) are ignored, leading emoji bullets are
+cleaned, and terminal headings (`BENEFITS`, `OTHER JOBS LISTED`,
+`SEARCH CONTEXT`, `MISSING INFORMATION`) stop the scan so other listings and
+your own saved-search keywords never become requirements. Requirement cues
+(`non-negotiable`, `experience`, `background`, `skills`, …) and bonus cues
+(`Bonus points`, `Preferred`, …) decide which free-text lines qualify.
+
 When the posting has no usable headings, lines with requirement cues (`must`,
 `experience`, `proficiency`, `knowledge of`, `years`, `degree`, `ability to`)
 are used and confidence is lowered.
