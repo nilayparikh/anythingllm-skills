@@ -1711,7 +1711,6 @@ for (const [skillName, , group] of CS_SKILLS) {
 }
 
 const CS_SOFT = new Set(["Communication", "Problem solving", "Stakeholder management", "Cross-functional"]);
-const CS_RANK = { GAP: 0, UNVERIFIED: 1, ADJACENT: 2, DIRECT: 3 };
 const CS_STOPWORDS = new Set(
   ("the and with for from that this your you our experience experienced skills skill years year plus ability knowledge strong excellent good working work using use used must have has are is of in on to a an or as at by be will can could should role job across multiple various several deep depth level environment environments production platform platforms team teams after before over under where how far own would into than then there their these those being been more most much many very just also only even still both each other same such make made take taken look looking long short full part new raw ever never overall while when what which who whom whose why because through within without around about against between during above below again further once here all any few some nor not so too until up out onto per via vs etc").split(/\s+/)
 );
@@ -1821,84 +1820,6 @@ function csHeadingKind(line) {
   return "";
 }
 
-function csSplitInline(text) {
-  const out = [];
-  for (const chunk of asText(text).split(/[;•]/)) {
-    const commaParts = chunk.split(/,\s*(?:and\s+)?(?=[A-Z0-9])/);
-    const parts = [];
-    for (const part of commaParts) {
-      const andParts = part.split(/\s+and\s+(?=[A-Z0-9])/);
-      if (andParts.length === 2 && andParts.every((p) => CS_SKILLS.some(([, re]) => re.test(p)))) parts.push(...andParts);
-      else parts.push(part);
-    }
-    if (parts.length >= 3 || (parts.length === 2 && parts.every((p) => p.trim().length >= 8))) out.push(...parts);
-    else out.push(chunk);
-  }
-  return out;
-}
-
-function extractPromptJdRequirements(jd) {
-  const seen = new Set();
-  const out = [];
-  let section = "";
-  const add = (raw, kind, inline) => {
-    if (out.length >= 48) return;
-    const text = oneLine(raw, 300).replace(/^[-–—:;,\s]+/, "").replace(/[.;,\s]+$/, "").trim();
-    if (text.length < 3) return;
-    const pieces = inline ? csSplitInline(text) : [text];
-    for (const piece of pieces) {
-      const clean = piece.replace(/^[-–—:;,\s]+/, "").replace(/[.;,\s]+$/, "").trim();
-      if (clean.length < 3 || clean.length > 240) continue;
-      if (/^(?:and|or|the|with|plus|etc|other)$/i.test(clean)) continue;
-      const key = clean.toLowerCase().replace(/\s+/g, " ");
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push({ text: clean, kind });
-    }
-  };
-  for (const raw of asText(jd).split("\n")) {
-    const line = cleanHeadingLine(raw);
-    if (!line) continue;
-    const inline = line.match(/^([A-Za-z][A-Za-z /&'()-]{2,60}):\s*(.+)$/);
-    if (inline) {
-      const kind = csHeadingKind(inline[1]);
-      if (kind === "must" || kind === "nice") {
-        section = kind;
-        add(inline[2], kind, true);
-        continue;
-      }
-      if (kind === "priority" || kind === "stop") {
-        section = kind;
-        continue;
-      }
-    }
-    const heading = csHeadingKind(line);
-    if (heading) {
-      section = heading;
-      continue;
-    }
-    if (/^(?:responsibilities|what you(?:'| wi)ll do|the role|in this role|day[- ]to[- ]day|we offer|we provide|benefits include|perks include|you(?:'| wi)ll get)\b/i.test(line) ||
-        /^(?:you will|you'll|you would)\s+(?!need\b|require\b|have\b|bring\b)/i.test(line)) {
-      section = "priority";
-      continue;
-    }
-    if (section === "priority" || section === "stop") continue;
-    if (NON_REQUIREMENT.test(line)) {
-      section = "stop";
-      continue;
-    }
-    if (section === "must" || section === "nice") {
-      add(line, section, true);
-      continue;
-    }
-    if (REQUIREMENT_CUE.test(line) || /^(?:you (?:have|bring|need)|we (?:need|require)|the ideal candidate)\b/i.test(line)) {
-      const kind = /\b(?:nice[- ]to[- ]have|preferred|bonus|desirable|ideally|a plus|advantage(?:ous)?|good to have)\b/i.test(line) ? "nice" : "must";
-      add(line, kind, false);
-    }
-  }
-  return [...out.filter((item) => item.kind === "must"), ...out.filter((item) => item.kind === "nice")].slice(0, 24);
-}
-
 function extractPromptJdPriorities(jd) {
   const out = [];
   const seen = new Set();
@@ -1954,98 +1875,6 @@ function extractPromptJdPriorities(jd) {
     }
   }
   return out;
-}
-
-function analyzePromptRequirement(req, lines, resumeInfo) {
-  const text = req.text;
-  const minYears = (() => {
-    const m = text.match(/\b(\d{1,2})\+?\s*(?:years?|yrs?)\b/i);
-    if (!m) return 0;
-    const n = Number(m[1]);
-    return n >= 1 && n <= 40 ? n : 0;
-  })();
-  const terms = csSkillsIn(text);
-  const base = csBaseResults(text, lines);
-  const results = base.results;
-  let status;
-  let evidence = [];
-  let matched = [];
-  let missing = [];
-  let adjacent = [];
-  const notes = [];
-
-  if (terms.length) {
-    status = csStatusFromResults(results);
-    evidence = results.map((r) => r.line);
-    matched = results.filter((r) => r.status === "DIRECT").map((r) => r.term);
-    missing = results.filter((r) => r.status === "GAP").map((r) => r.term);
-    adjacent = results.filter((r) => r.status === "ADJACENT").map((r) => `${r.term} (adjacent: ${r.sibling})`);
-    const soft = results.filter((r) => r.status === "UNVERIFIED").map((r) => r.term);
-    if (missing.length) notes.push(`no evidence for ${missing.join(", ")}`);
-    if (adjacent.length) notes.push(`adjacent evidence only for ${adjacent.join("; ")}`);
-    if (soft.length) notes.push(`not provable from a resume line: ${soft.join(", ")}`);
-  } else {
-    const tokens = csKeywords(text).slice(0, 14);
-    const best = csBestKeywordLine(lines, tokens);
-    const ratio = tokens.length ? best.score / tokens.length : 0;
-    const soft = /\b(?:communication|collaborat\w*|stakeholder|problem[- ]solving|attention to detail|self[- ]starter|ownership|interpersonal|influence|enablement)\b/i.test(text);
-    if (ratio >= 0.6) status = "DIRECT";
-    else if (ratio >= 0.3) status = "ADJACENT";
-    else if (soft) status = "UNVERIFIED";
-    else status = "GAP";
-    if (best.line) evidence.push(best.line);
-    matched = best.matched;
-    missing = tokens.filter((t) => !best.matched.includes(t)).slice(0, 5);
-  }
-
-  if (minYears > 0) {
-    if (resumeInfo.years === 0) {
-      if (status === "DIRECT") status = "UNVERIFIED";
-      notes.push("years of experience are not stated in the resume");
-    } else if (resumeInfo.years + 2 < minYears) {
-      status = "GAP";
-      notes.push(`asks for ${minYears}+ years; resume shows about ${resumeInfo.years}`);
-    } else if (resumeInfo.years < minYears) {
-      if (status === "DIRECT") status = "ADJACENT";
-      notes.push(`asks for ${minYears}+ years; resume shows about ${resumeInfo.years}`);
-    } else {
-      if (terms.length === 0 && (status === "GAP" || status === "UNVERIFIED")) status = "DIRECT";
-      notes.push(`asks for ${minYears}+ years; resume shows about ${resumeInfo.years}`);
-      const yearLine = lines.find((line) => /\b\d{1,2}\+?\s*(?:years?|yrs?)\b/i.test(line)) || lines.find((line) => /\b(?:19|20)\d{2}\s*(?:-|–|—|to)\s*(?:present|current|(?:19|20)\d{2})\b/i.test(line));
-      if (yearLine) evidence.unshift(yearLine);
-    }
-  }
-
-  evidence = uniq(evidence).slice(0, 2);
-  let bridge;
-  if (status === "DIRECT") {
-    bridge = matched.length ? `Direct proof for ${matched.join(", ")}. Use the exact scope or metric.` : "Direct evidence found. Use the exact scope or metric.";
-  } else if (status === "ADJACENT") {
-    const parts = [];
-    if (matched.length) parts.push(`Direct parts: ${matched.join(", ")}`);
-    if (adjacent.length) {
-      const adjacentTerms = adjacent.map((item) => item.replace(/\s+\(adjacent:.*$/, ""));
-      parts.push(`Adjacent: ${adjacent.join("; ")} — name the difference; do not imply direct use of ${adjacentTerms.join(", ")}`);
-    }
-    if (missing.length) parts.push(`Do not claim ${missing.join(", ")}`);
-    bridge = `${parts.join(". ")}.`;
-  } else if (status === "UNVERIFIED") {
-    bridge = "Not provable from the resume; confirm before claiming.";
-  } else {
-    bridge = `Do not claim ${missing.join(", ") || shortText(text, 60)}; omit it or use only a clarified plan.`;
-  }
-
-  return {
-    text: shortText(text, 150),
-    kind: req.kind,
-    status,
-    evidence,
-    matched: uniq(matched).slice(0, 6),
-    missing: uniq(missing).slice(0, 6),
-    adjacent: uniq(adjacent).slice(0, 4),
-    notes: uniq(notes).slice(0, 3),
-    bridge,
-  };
 }
 
 function analyzePromptPriority(priority, lines) {
@@ -2244,12 +2073,149 @@ function buildPromptContract(prompt, identity, resumeInfo, clarifications) {
   };
 }
 
-function buildPromptCrossSection(resume, jd, prompt, clarifications) {
+const ASSESSMENT_STATUS_MAP = { MET: "DIRECT", PARTIAL: "ADJACENT", GAP: "GAP", UNVERIFIED: "UNVERIFIED" };
+
+function parseAssessmentMap(text) {
+  const rows = [];
+  let verdict = "";
+  let section = "";
+  let current = null;
+  for (const raw of asText(text).split("\n")) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (!verdict) {
+      const v = trimmed.match(/^Verdict:\s*(.+?)(?:\s+[\u2014\u2013-]\s+.*)?$/i);
+      if (v) verdict = v[1].trim();
+    }
+    if (/^##\s+Must[- ]have\b/i.test(trimmed)) {
+      section = "must";
+      current = null;
+      continue;
+    }
+    if (/^##\s+Nice[- ]to[- ]have\b/i.test(trimmed)) {
+      section = "nice";
+      current = null;
+      continue;
+    }
+    if (/^#{1,2}\s+/.test(trimmed)) {
+      section = "";
+      current = null;
+      continue;
+    }
+    const row = trimmed.match(/^\d+\.\s*\[(MET|PARTIAL|GAP|UNVERIFIED)\]\s*(.+)$/i);
+    if (row) {
+      current = { kind: section === "nice" ? "nice" : "must", rawStatus: row[1].toUpperCase(), text: row[2].trim(), evidence: [], notes: [] };
+      rows.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const ev = trimmed.match(/^Evidence:\s*"(.+)"$/i);
+    if (ev) {
+      current.evidence.push(ev[1].replace(/"/g, "'").trim());
+      continue;
+    }
+    const note = trimmed.match(/^Note:\s*(.+)$/i);
+    if (note) current.notes.push(note[1].trim());
+  }
+  return { verdict, rows };
+}
+
+function assessmentNoteDetails(notes) {
+  const missing = [];
+  const adjacent = [];
+  for (const note of notes) {
+    const noEv = note.match(/\bno evidence for\s+(.+)$/i);
+    if (noEv) missing.push(...noEv[1].split(/,\s*/));
+    const adj = note.match(/\badjacent evidence only for\s+(.+)$/i);
+    if (adj) {
+      const parsed = [...adj[1].matchAll(/([^,]+?)\s*\(adjacent:\s*([^)]+)\)/g)];
+      if (parsed.length) for (const m of parsed) adjacent.push(`${m[1].trim()} (adjacent: ${m[2].trim()})`);
+      else adjacent.push(...adj[1].split(/,\s*/));
+    }
+  }
+  return {
+    missing: uniq(missing.map((s) => s.trim()).filter(Boolean)),
+    adjacent: uniq(adjacent.map((s) => s.trim()).filter(Boolean)),
+  };
+}
+
+function assessmentRowDetail(text, lines) {
+  const results = csBaseResults(text, lines).results;
+  return {
+    matched: results.filter((r) => r.status === "DIRECT").map((r) => r.term),
+    missing: results.filter((r) => r.status === "GAP").map((r) => r.term),
+    adjacent: results.filter((r) => r.status === "ADJACENT").map((r) => `${r.term} (adjacent: ${r.sibling})`),
+  };
+}
+
+function assessmentToRequirement(raw, resumeInfo) {
+  const status = ASSESSMENT_STATUS_MAP[raw.rawStatus] || "GAP";
+  const detail = assessmentRowDetail(raw.text, resumeInfo.evidenceLines);
+  const noted = assessmentNoteDetails(raw.notes);
+  const matched = status === "GAP" ? [] : uniq(detail.matched);
+  const missing = uniq([...noted.missing, ...detail.missing]);
+  const adjacent = uniq([...noted.adjacent, ...detail.adjacent]);
+  const text = shortText(raw.text, 150);
+  let bridge;
+  if (status === "DIRECT") {
+    bridge = matched.length
+      ? `Assessment MET \u2192 direct proof for ${matched.join(", ")}. Use the exact scope or metric from the evidence.`
+      : "Assessment MET \u2192 direct evidence. Use the exact scope or metric from the evidence.";
+    if (missing.length) bridge += ` Do not claim ${missing.join(", ")}: no resume evidence.`;
+  } else if (status === "ADJACENT") {
+    const parts = [];
+    if (matched.length) parts.push(`Direct parts: ${matched.join(", ")}`);
+    if (adjacent.length) {
+      const adjacentOnly = adjacent.map((item) => item.replace(/\s+\(adjacent:.*$/, ""));
+      parts.push(`Adjacent: ${adjacent.join("; ")} \u2014 name the difference; do not imply direct use of ${adjacentOnly.join(", ")}`);
+    }
+    if (missing.length) parts.push(`Do not claim ${missing.join(", ")} (no resume evidence)`);
+    bridge = `Assessment PARTIAL \u2192 ${parts.length ? parts.join(". ") : "partial match; name the adjacent capability and the difference; do not imply direct use"}.`;
+  } else if (status === "UNVERIFIED") {
+    bridge = "Assessment UNVERIFIED \u2192 not provable from the resume; confirm before claiming.";
+  } else {
+    bridge = `Assessment GAP \u2192 do not claim ${missing.length ? missing.join(", ") : shortText(raw.text, 60)}; omit it or use only a clarified plan.`;
+  }
+  return {
+    text,
+    kind: raw.kind,
+    status,
+    rawStatus: raw.rawStatus,
+    evidence: uniq(raw.evidence).slice(0, 2),
+    matched: uniq(matched).slice(0, 6),
+    missing: uniq(missing).slice(0, 6),
+    adjacent: uniq(adjacent).slice(0, 4),
+    notes: uniq(raw.notes).slice(0, 3),
+    bridge,
+  };
+}
+
+function assessmentNeeded(assessment, mode) {
+  const problem = isMeaningful(assessment, 40)
+    ? "the supplied `assessment` has no parsable `# Requirement Map` with numbered `[MET]`, `[PARTIAL]`, `[GAP]` or `[UNVERIFIED]` rows."
+    : "client-prompt mode uses the `assess-job-fit` requirement map as the single source of truth for the Resume \u00d7 JD cross-section, so `assessment` is required.";
+  return [
+    `COVER LETTER SKILL - ASSESSMENT NEEDED: ${problem}`,
+    "",
+    "Run `assess-job-fit` first with the same `resume` and `jobDescription`, then call `write-cover-letter` again with:",
+    "- `resume`: the same resume text",
+    "- `jobDescription`: the same job description text",
+    "- `prompt`: the same client prompt/template",
+    "- `assessment`: the full `JOB FIT ASSESSMENT \u2014 ...` output from `assess-job-fit`",
+    mode === "review" ? "- `draft`: the letter to review" : "- `clarifications` (if needed): answers that resolve prompt placeholders",
+    "",
+    "Why: the assessment's `[MET]` / `[PARTIAL]` / `[GAP]` / `[UNVERIFIED]` statuses and `Evidence:` quotes become the letter's DIRECT / ADJACENT / GAP / UNVERIFIED cross-section, so the letter and the fit assessment cannot disagree.",
+    mode === "review" ? "Nothing was reviewed." : "Nothing was generated.",
+  ].join("\n");
+}
+
+function buildPromptCrossSection(resume, jd, prompt, clarifications, assessment) {
   const resumeInfo = extractPromptResumeInfo(resume);
   const identity = extractPromptJdContext(jd);
   const contract = buildPromptContract(prompt, identity, resumeInfo, clarifications);
   contract.claims = promptClaimsAudit(prompt, resumeInfo, resume, clarifications);
-  const requirements = extractPromptJdRequirements(jd).map((req) => analyzePromptRequirement(req, resumeInfo.evidenceLines, resumeInfo));
+  const parsedAssessment = parseAssessmentMap(assessment);
+  const requirements = parsedAssessment.rows.map((row) => assessmentToRequirement(row, resumeInfo));
   const priorities = extractPromptJdPriorities(jd).map((priority) => analyzePromptPriority(priority, resumeInfo.evidenceLines));
   const doNotClaim = [];
   for (const row of requirements) {
@@ -2282,7 +2248,7 @@ function buildPromptCrossSection(resume, jd, prompt, clarifications) {
     gap: requirements.filter((r) => r.status === "GAP").length,
     unverified: requirements.filter((r) => r.status === "UNVERIFIED").length,
   };
-  return { resumeInfo, identity, contract, requirements, priorities, doNotClaim, strongest, counts };
+  return { resumeInfo, identity, contract, assessment: parsedAssessment, requirements, priorities, doNotClaim, strongest, counts };
 }
 
 function csTableCell(text) {
@@ -2290,9 +2256,10 @@ function csTableCell(text) {
 }
 
 function renderPromptCrossSection(analysis) {
-  const { resumeInfo, identity, contract, requirements, priorities, doNotClaim, strongest, counts } = analysis;
+  const { resumeInfo, identity, contract, assessment, requirements, priorities, doNotClaim, strongest, counts } = analysis;
   const lines = [
     `RESUME × JD CROSS-SECTION — ${identity.role} at ${identity.company}`,
+    `Source: assess-job-fit requirement map${assessment.verdict ? ` — verdict: ${assessment.verdict}` : ""}; statuses are authoritative (MET → DIRECT, PARTIAL → ADJACENT, GAP → GAP, UNVERIFIED → UNVERIFIED)`,
     `Coverage: ${counts.direct} direct | ${counts.adjacent} adjacent | ${counts.gap} gap | ${counts.unverified} unverified`,
     "",
     "# Context Snapshot",
@@ -2319,9 +2286,9 @@ function renderPromptCrossSection(analysis) {
       `- Placeholders: ${contract.placeholders.length} found, ${contract.placeholders.filter((p) => p.status === "RESOLVED").length} resolved, ${contract.placeholders.filter((p) => p.status === "INSTRUCTION").length} writer instructions, ${contract.unresolved.length} need clarification, ${contract.optionalMissing.length} optional and missing`
     );
   }
-  lines.push("", "# Requirement Cross-Section (JD requirement × resume evidence)", "| # | JD requirement (role context) | Resume evidence (candidate context) | Status | How to use in the letter |", "|---|---|---|---|---|");
+  lines.push("", "# Requirement Cross-Section (assess-job-fit status × resume evidence)", "| # | JD requirement (role context) | Resume evidence (candidate context) | Status | How to use in the letter |", "|---|---|---|---|---|");
   if (!requirements.length) {
-    lines.push("| 1 | No explicit requirements extracted from the JD | — | GAP | Use the JD priorities below; do not invent requirements. |");
+    lines.push("| 1 | No requirements in the assessment map | — | GAP | Do not invent requirements; rerun assess-job-fit. |");
   } else {
     requirements.forEach((row, index) => {
       const quote = row.evidence.length ? row.evidence.map((line) => `"${quoteLine(line)}"`).join(" / ") : "— no resume evidence";
@@ -2405,14 +2372,13 @@ function buildPromptBrief(args, ctx) {
   const prompt = promptText(args);
   const clarifications = clarificationsText(args);
   const assessment = asText(args.assessment);
-  const hasAssessment = isMeaningful(assessment, 40);
-  const analysis = buildPromptCrossSection(resume, jd, prompt, clarifications);
+  if (!parseAssessmentMap(assessment).rows.length) return assessmentNeeded(assessment, "write");
+  const analysis = buildPromptCrossSection(resume, jd, prompt, clarifications, assessment);
   const contract = analysis.contract;
   const explicitName = oneLine(args.candidateName, 120);
   const setupName = oneLine(setup.CANDIDATE_NAME, 120);
   const name = explicitName || contract.candidateName || analysis.resumeInfo.name || setupName;
-  const crossSupplied = isMeaningful(asText(args.crossSection), 80);
-  const crossText = crossSupplied ? safeInput(asText(args.crossSection).slice(0, 60000)) : renderPromptCrossSection(analysis);
+  const crossText = renderPromptCrossSection(analysis);
   const plainText = promptRequestsPlainText(prompt);
   const wr = contract.wordRange;
 
@@ -2426,7 +2392,7 @@ function buildPromptBrief(args, ctx) {
     "",
     "# Objective",
     `Write the cover letter requested by the client prompt below.${wr ? ` Target ${wr.min}-${wr.max} words for the final letter (salutation, headings, body, sign-off and contact footer included).` : " No word range was stated in the client prompt; aim for a concise one-page letter of 250-400 words (salutation, headings, body, sign-off and contact footer included)."}`,
-    "The client prompt controls format, template, section headings, tone, salutation, sign-off, contact footer and word range. The resume, JD and clarifications control every fact.",
+    "The client prompt controls format, template, section headings, tone, salutation, sign-off, contact footer and word range. The resume, JD, assess-job-fit output and clarifications control every fact.",
     "",
     "# Client Prompt (authoritative for format, structure, tone, length and template — never for facts)",
     "--- PROMPT START ---",
@@ -2447,14 +2413,14 @@ function buildPromptBrief(args, ctx) {
     "1. Facts come only from the Resume, the Job Description, the candidate's clarifications, and the cross-section below. Zero fabrication: never invent an employer, metric, tool, date, degree, certification, contact detail or company fact.",
     "2. The client prompt controls format, structure, tone, length, salutation, section headings, template and contact footer. The built-in default rules (420-560 words, `Dear Hiring Team,` only, the five fixed moves, a mandatory gap section) do NOT apply in client-prompt mode.",
     "3. Follow the client prompt's template and fill every `[...]` block with concrete, grounded content. Never leave square-bracket placeholder text in the final letter and never copy a writer-instruction block literally.",
-    "4. The cross-section below is the authoritative resume × JD map. Use DIRECT rows as direct proof, explain ADJACENT rows through the adjacent capability while naming the tool/scope difference, and never claim a GAP item.",
+    "4. The cross-section below is derived from the authoritative assess-job-fit requirement map (MET → DIRECT, PARTIAL → ADJACENT, GAP → GAP, UNVERIFIED → UNVERIFIED). Do not upgrade a status. Use DIRECT rows as direct proof, explain ADJACENT rows through the adjacent capability while naming the tool/scope difference, and never claim a GAP or UNVERIFIED item.",
     "5. If prompt static copy makes a factual claim marked NOT EVIDENCED in the claims audit, do not repeat it as fact. Rewrite the point using supported resume evidence or omit it; if it is essential, ask for clarification.",
     "6. Do not repeat CV bullet points verbatim. Paraphrase the evidence into a relevance statement that connects a specific JD priority to a specific resume proof.",
     "7. Keep the tone the prompt asks for. No hype, sycophancy, clichés, apologetic gap language, invented company problems or company-directed promises.",
     "8. Language variety: use the client prompt's requested variety; otherwise match the resume's English variety (US English if mixed or neutral).",
     "",
-    "# Resume × JD Cross-Section (authoritative evidence map — use this, do not invent beyond it)",
-    crossSupplied ? "(supplied via `crossSection`; use it as the evidence map and re-check every claim against the resume)" : "(computed deterministically from the resume, JD and client prompt)",
+    "# Resume × JD Cross-Section (derived from assess-job-fit — authoritative evidence map; use this, do not invent beyond it)",
+    "(every requirement row, status and evidence quote below comes from the assess-job-fit requirement map; JD priorities are mapped separately)",
     "--- CROSS-SECTION START ---",
     crossText,
     "--- CROSS-SECTION END ---",
@@ -2470,7 +2436,7 @@ function buildPromptBrief(args, ctx) {
     "",
     "# Client Prompt Mode Hard Rules",
     "- ZERO FABRICATION: every number, unit, currency, employer, tool, date, degree and contact detail must appear in the resume, the JD or the clarifications. The prompt's numbers are not candidate facts.",
-    "- NEVER CLAIM A GAP OR UPGRADE AN ADJACENT SKILL: ADJACENT means adjacent; name the difference. GAP means omit or address honestly; use only a clarified plan if the prompt asks for one.",
+    "- NEVER CLAIM A GAP/UNVERIFIED ITEM OR UPGRADE A PARTIAL MATCH: assess-job-fit PARTIAL means adjacent; name the difference. A GAP or UNVERIFIED item means omit or address honestly; use only a clarified plan if the prompt asks for one.",
     "- NEVER INVENT A PROMPT CLAIM: unsupported static prompt sentences are flagged below; do not repeat them as fact.",
     "- NO COMPANY-DIRECTED SPECULATION: no invented company problems, projects, structure or strategy, and no first-30/60/90-day promises.",
     "- NO CLICHÉS OR SYCOPHANCY: no `keen interest`, `passionate`, `great fit`, `perfect fit`, `proven track record`, `team player`, `results-driven`, `go-to` hype or flattering filler.",
@@ -2494,9 +2460,9 @@ function buildPromptBrief(args, ctx) {
     clarifications ? safeInput(clarifications) : "(none supplied)",
     "--- CLARIFICATIONS END ---",
     "",
-    "## Fit Assessment (optional context, not a substitute for the cross-section)",
+    "## Fit Assessment (required; authoritative requirement map behind the cross-section)",
     "--- ASSESSMENT START ---",
-    hasAssessment ? safeInput(assessment) : "(not supplied)",
+    safeInput(assessment),
     "--- ASSESSMENT END ---",
     "",
     "# Final Self-Check Before Returning (silent)",
@@ -2507,7 +2473,7 @@ function buildPromptBrief(args, ctx) {
       contract.headings.length ? "Every required client-prompt heading appears verbatim, in order." : "The client prompt's template structure is followed.",
       "No square-bracket placeholders remain; every prompt block is filled with grounded content.",
       "Every factual claim traces to the resume, JD, clarifications or a SUPPORTED prompt framing sentence; no NOT EVIDENCED prompt claim is repeated as fact.",
-      "DIRECT evidence is used for alignment; ADJACENT differences are named; GAP items are not claimed.",
+      "Claims match the assess-job-fit statuses: MET used as direct proof, PARTIAL named as adjacent with the difference, GAP and UNVERIFIED not claimed.",
       "Every number, unit, currency and contact detail is grounded; the resolved contact footer is used exactly or omitted when unavailable.",
       "No cliché, hype, sycophancy, apology, invented company fact or company-directed promise.",
       plainText ? "The client prompt's requested plain-text/email/JSON/markdown format is returned." : "The letter was delivered as a `.docx` via `create-docx-file`; if unavailable, the user was told to enable Document Generation.",
@@ -2615,8 +2581,10 @@ function buildPromptReview(args, ctx) {
   const jd = asText(args.jobDescription);
   const prompt = promptText(args);
   const clarifications = clarificationsText(args);
+  const assessment = asText(args.assessment);
+  if (!parseAssessmentMap(assessment).rows.length) return assessmentNeeded(assessment, "review");
   const draft = asText(args.draft);
-  const analysis = buildPromptCrossSection(resume, jd, prompt, clarifications);
+  const analysis = buildPromptCrossSection(resume, jd, prompt, clarifications, assessment);
   const contract = analysis.contract;
   const explicitName = oneLine(args.candidateName, 120);
   const setupName = oneLine(setup.CANDIDATE_NAME, 120);

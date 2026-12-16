@@ -4,8 +4,8 @@
   "hubId": "assess-job-fit",
   "name": "Assess Job Fit",
   "schema": "skill-1.0.0",
-  "version": "1.2.0",
-  "description": "Evidence-based resume-to-job-description assessment. Extracts must-have and nice-to-have requirements, maps every requirement to exact resume evidence, and returns a conservative 0-100 match score with a verdict, strengths, gaps, posting red flags, missing information and an application strategy. Reads structured scraped JDs (ROLE/COMPANY headers and MUST-HAVE/NICE-TO-HAVE sections) without treating tools or missing-field notes as requirements. Absence of evidence is a gap, never a guess; no resume fact is invented. Call again with `draft` to verify an assessment against the same resume and JD (score/verdict consistency, evidence quotes, gap honesty, omitted red flags). Pass the output to `write-cover-letter` as `assessment` for a consistent letter.",
+  "version": "1.3.0",
+  "description": "Evidence-based resume-to-job-description assessment. Extracts must-have and nice-to-have requirements, maps every requirement to exact resume evidence, and returns a conservative 0-100 match score with a verdict, strengths, gaps, posting red flags, missing information and an application strategy. Recognises modern AI/platform terms (AI-SDLC, MLOps/LLMOps, RAG, agentic AI, AI/data governance, infrastructure as code, reliability, platform strategy, cross-team enablement) alongside the standard tool and skill taxonomy. Reads structured scraped JDs (ROLE/COMPANY headers and MUST-HAVE/NICE-TO-HAVE sections) without treating tools or missing-field notes as requirements. Absence of evidence is a gap, never a guess; no resume fact is invented. Call again with `draft` to verify an assessment against the same resume and JD (score/verdict consistency, evidence quotes, gap honesty, omitted red flags). Pass the output to `write-cover-letter` as `assessment` — required and authoritative in client-prompt mode.",
   "author": "local",
   "license": "MIT",
   "entrypoint": {

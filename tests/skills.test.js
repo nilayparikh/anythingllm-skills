@@ -1,4 +1,4 @@
-// Local contract tests for the five skills in this repo.
+// Local contract tests for the four skills in this repo.
 // Run: node .\tests\skills.test.js
 // Mocks the AnythingLLM runtime context ({ config, runtimeArgs, introspect,
 // logger }) and asserts manifest validity, generation, header formatting and
@@ -10,7 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
-const SKILLS = ["assess-job-fit", "cross-section-resume-jd", "edit-british-english", "extract-job-description", "write-cover-letter"];
+const SKILLS = ["assess-job-fit", "edit-british-english", "extract-job-description", "write-cover-letter"];
 const SETUP_KEYS = ["CANDIDATE_NAME"];
 
 const resume = [
@@ -293,7 +293,7 @@ const skillDirs = fs
 assert.deepStrictEqual(skillDirs, SKILLS.slice().sort(), "repo contains exactly the declared skill folders");
 
 // Client prompts are runtime input, never hardcoded in a handler.
-for (const slug of ["write-cover-letter", "cross-section-resume-jd"]) {
+for (const slug of ["write-cover-letter"]) {
   const source = fs.readFileSync(path.join(root, slug, "handler.js"), "utf8");
   for (const token of [
     "Nilay",
@@ -320,9 +320,9 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
 (async () => {
   // -------------------------------------------------------- write-cover-letter
   {
-    const { plugin, handler } = loadSkill("write-cover-letter", 8, SETUP_KEYS);
+    const { plugin, handler } = loadSkill("write-cover-letter", 7, SETUP_KEYS);
     assert.deepStrictEqual(Object.keys(plugin.entrypoint.params).sort(), [
-      "assessment", "candidateName", "clarifications", "crossSection", "draft", "jobDescription", "prompt", "resume",
+      "assessment", "candidateName", "clarifications", "draft", "jobDescription", "prompt", "resume",
     ].sort());
 
     const fitAssessment = [
@@ -563,10 +563,33 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
 
   // ------------------------------------------- write-cover-letter client prompt
   {
-    const { plugin, handler } = loadSkill("write-cover-letter", 8, SETUP_KEYS);
+    const { plugin, handler } = loadSkill("write-cover-letter", 7, SETUP_KEYS);
     const ctx = makeCtx(plugin);
+    const { handler: assessHandler } = loadSkill("assess-job-fit", 3, []);
+    const assessCtx = makeCtx({ name: "Assess Job Fit", hubId: "assess-job-fit", version: "1.3.0" });
+    const promptAssessment = await assessHandler.call(assessCtx, { resume: promptResume, jobDescription: promptJd });
 
-    const brief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt });
+    // assess-job-fit supplies the authoritative requirement map; write-cover-letter
+    // no longer extracts or reclassifies requirements on its own in prompt mode.
+    assert.ok(
+      promptAssessment.includes("[PARTIAL] Terraform") && promptAssessment.includes("adjacent evidence only for Terraform (adjacent: Infrastructure as Code)"),
+      "prompt: assessment marks Terraform adjacent via Infrastructure as Code"
+    );
+    assert.ok(
+      promptAssessment.includes("[PARTIAL] FinOps") && promptAssessment.includes("no evidence for AI-SDLC"),
+      "prompt: assessment marks AI-SDLC missing inside the FinOps row"
+    );
+
+    // Prompt mode requires the assessment: no assessment, no draft.
+    const needed = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt });
+    assert.ok(needed.startsWith("COVER LETTER SKILL - ASSESSMENT NEEDED"), "prompt: missing assessment blocked");
+    assert.ok(needed.includes("assess-job-fit") && needed.includes("`assessment`") && needed.includes("Nothing was generated."), "prompt: missing assessment names assess-job-fit and the assessment parameter");
+    const unparsable = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: "Verdict: STRONG MATCH (86/100) — but no requirement map pasted." });
+    assert.ok(unparsable.includes("ASSESSMENT NEEDED") && unparsable.includes("Requirement Map"), "prompt: unparsable assessment blocked");
+    const reviewNeeded = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: promptLetter });
+    assert.ok(reviewNeeded.includes("ASSESSMENT NEEDED") && reviewNeeded.includes("Nothing was reviewed."), "prompt review: assessment required for review too");
+
+    const brief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment });
     assert.ok(brief.startsWith("COVER LETTER BRIEF — CLIENT PROMPT MODE"), "prompt: dedicated prompt brief, not the default brief");
     assert.ok(!brief.startsWith("COVER LETTER BRIEF — follow this exactly"), "prompt: default brief not returned");
     assert.ok(brief.includes("--- PROMPT START ---") && brief.includes("--- PROMPT END ---") && brief.includes("ROLE & SYSTEM INSTRUCTIONS FOR AI GENERATOR"), "prompt: client prompt passed through as runtime input");
@@ -576,13 +599,17 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
     assert.ok(brief.includes("Required headings, in order: 1. What I Understand From Your Role & Priorities; 2. Why Moving to a Permanent Role Now; 3. How My Skills & Experience Align; 4. Fit & Next Steps"), "prompt: template headings parsed in order");
     assert.ok(brief.includes("+44 7700 900123 | jane@example.com") && brief.includes("janedoe.dev | github.com/janesmith"), "prompt: contact footer resolved from resume");
     assert.ok(brief.includes("built-in default rules (420-560 words") && brief.includes("do NOT apply in client-prompt mode"), "prompt: default fixed template explicitly overridden");
+    assert.ok(brief.includes("--- ASSESSMENT START ---") && brief.includes("JOB FIT ASSESSMENT — Principal AI Platform Engineer at Globex"), "prompt: full assessment passed through as the authoritative map");
     assert.ok(brief.includes("# Resume × JD Cross-Section") && brief.includes("--- CROSS-SECTION START ---") && brief.includes("--- CROSS-SECTION END ---"), "prompt: visible cross-section block");
     assert.ok(brief.includes("RESUME × JD CROSS-SECTION — Principal AI Platform Engineer at Globex"), "prompt: cross-section identity from JD");
-    assert.ok(brief.includes('"Built production LLMOps and RAG retrieval pipelines in Python for high-trust clients, cutting support handling time by 38%."'), "prompt: cross-section quotes exact resume evidence");
-    assert.ok(brief.includes("| GAP |") && brief.includes("Terraform") && brief.includes("AI-SDLC"), "prompt: gap and adjacent terms surfaced");
-    assert.ok(brief.includes("| ADJACENT |") && brief.includes("Adjacent: Terraform (adjacent: Infrastructure as Code)") && brief.includes("do not imply direct use of Terraform"), "prompt: adjacent requirement names the sibling and forbids direct-use claims");
-    assert.ok(brief.includes("- Terraform — only adjacent evidence (Infrastructure as Code); do not imply direct use") && brief.includes("- AI-SDLC — no resume evidence"), "prompt: adjacent and gap terms both reach the do-not-claim list");
-    assert.ok(brief.includes("| DIRECT |") && brief.includes("Direct proof for MLOps / LLMOps"), "prompt: direct matches mapped to JD requirements");
+    assert.ok(brief.includes("Source: assess-job-fit requirement map — verdict: STRONG MATCH (86/100)"), "prompt: cross-section names assess-job-fit as its source");
+    assert.ok(/Coverage: \d+ direct \| \d+ adjacent \| \d+ gap \| \d+ unverified/.test(brief), "prompt: coverage summary comes from the assessment statuses");
+    assert.ok(brief.includes('"Built production LLMOps and RAG retrieval pipelines in Python for high-trust clients, cutting support handling time by 38%."'), "prompt: cross-section quotes exact assessment evidence");
+    assert.ok(brief.includes("| DIRECT |") && brief.includes("Assessment MET → direct proof for MLOps / LLMOps, Agentic AI"), "prompt: direct matches come from assessment rows");
+    assert.ok(brief.includes("| ADJACENT |") && brief.includes("Terraform") && brief.includes("AI-SDLC"), "prompt: adjacent Terraform and missing AI-SDLC surfaced");
+    assert.ok(brief.includes("Adjacent: Terraform (adjacent: Infrastructure as Code)") && brief.includes("do not imply direct use of Terraform"), "prompt: adjacent requirement names the sibling and forbids direct-use claims");
+    assert.ok(brief.includes("Assessment PARTIAL → Direct parts: FinOps, Security, Reliability, RAG / retrieval") && brief.includes("Do not claim AI-SDLC (no resume evidence)"), "prompt: mixed assessment row names direct parts and the missing term");
+    assert.ok(brief.includes("- Terraform — only adjacent evidence (Infrastructure as Code); do not imply direct use") && brief.includes('- AI-SDLC — missing from "FinOps, data/retrieval reliability, security governance and AI-SDLC standards"'), "prompt: adjacent and gap terms both reach the do-not-claim list");
     assert.ok(brief.includes("[Exact Role Title from JD] → RESOLVED: \"Principal AI Platform Engineer\""), "prompt: role placeholder resolved from JD");
     assert.ok(brief.includes("[Company Name] → RESOLVED: \"Globex\""), "prompt: company placeholder resolved from JD");
     assert.ok(brief.includes("[Leicester / London] → RESOLVED: \"Leicester\""), "prompt: location alternative resolved from resume");
@@ -592,7 +619,7 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
     assert.ok(brief.includes("create-docx-file") && brief.includes("DOCX Production Spec"), "prompt: DOCX output contract retained by default");
 
     // A different prompt produces a different contract: no template is hardcoded.
-    const shortBrief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: shortPrompt });
+    const shortBrief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: shortPrompt, assessment: promptAssessment });
     assert.ok(shortBrief.includes("180-220 words"), "prompt: different word range parsed");
     assert.ok(shortBrief.includes("first line must be exactly `Dear Hiring Manager,`"), "prompt: fixed salutation parsed");
     assert.ok(shortBrief.includes("The client prompt asks for a plain-text/email/JSON/markdown deliverable"), "prompt: explicit plain-text request honoured");
@@ -608,17 +635,20 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
       ["Write a concise cover letter. Start with Dear Hiring Team, and end with Kind regards, Jane Smith. Ground every claim in the resume and JD.", "250-400 words"],
     ];
     for (const [rangePrompt, expected] of rangeCases) {
-      const rangeBrief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: rangePrompt });
+      const rangeBrief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: rangePrompt, assessment: promptAssessment });
       assert.ok(rangeBrief.includes(expected), `prompt: range instruction parsed (${expected})`);
     }
 
-    // Supplied cross-section is embedded as authoritative.
-    const supplied = "RESUME × JD CROSS-SECTION — SUPPLIED SENTINEL\nCoverage: 1 direct | 0 adjacent | 0 gap | 0 unverified";
-    const suppliedBrief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, crossSection: supplied });
-    assert.ok(suppliedBrief.includes("SUPPLIED SENTINEL") && suppliedBrief.includes("supplied via `crossSection`"), "prompt: supplied cross-section embedded");
+    // The assessment is authoritative: changing a row status changes the map,
+    // even though the local term scan would still see adjacent IaC evidence.
+    const gapAssessment = promptAssessment
+      .replace("6. [PARTIAL] Terraform", "6. [GAP] Terraform")
+      .replace(/\n   Evidence: "Took architectural ownership[^\n]*\n   Note: adjacent evidence only for Terraform[^\n]*/, "");
+    const gapBrief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: gapAssessment });
+    assert.ok(gapBrief.includes("| GAP |") && gapBrief.includes("- Terraform — no resume evidence"), "prompt: assessment status is authoritative over the local term scan");
 
     // Review: clean prompt-mode letter approved.
-    const clean = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: promptLetter });
+    const clean = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: promptLetter });
     assert.ok(clean.includes("COVER LETTER REVIEW — APPROVED"), "prompt review: clean letter approved");
     assert.ok(clean.includes("Mode: client prompt") && clean.includes("(target 260-340)"), "prompt review: prompt-mode stats");
     assert.ok(/\[PASS\] Word count/.test(clean) && /\[PASS\] Opening & salutation/.test(clean) && /\[PASS\] Sign-off/.test(clean) && /\[PASS\] Signature/.test(clean), "prompt review: length, salutation, sign-off and signature checked");
@@ -628,28 +658,28 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
 
     // Review: unresolved bracket placeholder blocked.
     const placeholderDraft = promptLetter.replace("Principal AI Platform Engineer position at Globex", "Principal AI Platform Engineer position at [Company Name]");
-    const placeholderReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: placeholderDraft });
+    const placeholderReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: placeholderDraft });
     assert.ok(/\[FAIL\] No placeholder brackets/.test(placeholderReview) && placeholderReview.includes("[Company Name]"), "prompt review: unresolved placeholder caught");
 
     // Review: prompt word range enforced, not the default 420-560 range.
     const longDraft = `${promptLetter}\n\n${"Additional relevant context drawn from the resume and role priorities. ".repeat(8)}`;
-    const longReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: longDraft });
+    const longReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: longDraft });
     assert.ok(/\[FAIL\] Word count/.test(longReview) && longReview.includes("from client prompt"), "prompt review: prompt word range enforced");
     assert.ok(!longReview.includes("must be 420-560"), "prompt review: default word range not applied in prompt mode");
 
     // Review: missing required heading blocked.
     const missingHeading = promptLetter.replace("**Fit & Next Steps:**", "**Next Steps:**");
-    const missingHeadingReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: missingHeading });
+    const missingHeadingReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: missingHeading });
     assert.ok(/\[FAIL\] Prompt headings/.test(missingHeadingReview) && missingHeadingReview.includes("Fit & Next Steps"), "prompt review: missing template heading caught");
 
     // Review: wrong salutation blocked.
     const wrongSalutation = promptLetter.replace("Dear Engineering Leadership Team,", "Dear Hiring Manager,");
-    const wrongSalutationReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: wrongSalutation });
+    const wrongSalutationReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: wrongSalutation });
     assert.ok(/\[FAIL\] Opening & salutation/.test(wrongSalutationReview) && wrongSalutationReview.includes("Dear Engineering Leadership Team,"), "prompt review: wrong salutation caught");
 
     // Review: invented metric blocked even when the prompt has numbers.
     const inventedMetric = promptLetter.replace("24%", "42%");
-    const inventedMetricReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: inventedMetric });
+    const inventedMetricReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: inventedMetric });
     assert.ok(/\[FAIL\] Zero-fabrication \(numbers\)/.test(inventedMetricReview) && inventedMetricReview.includes("42%"), "prompt review: invented metric caught");
 
     // Review: gap term claimed as direct blocked.
@@ -657,7 +687,7 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
       "Terraform and AI-SDLC are adjacent rather than direct: my infrastructure work has centred on Azure and governed AI workflows, so the underlying platform and governance principles transfer without claiming those tools directly.",
       "I have used Terraform in production and led AI-SDLC standards across teams."
     );
-    const gapReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: gapClaim });
+    const gapReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: gapClaim });
     assert.ok(/\[FAIL\] Gap honesty/.test(gapReview) && gapReview.includes("Terraform"), "prompt review: gap claimed as direct caught");
 
     // Review: adjacent-only tool claimed as direct production experience blocked.
@@ -665,7 +695,7 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
       "Terraform and AI-SDLC are adjacent rather than direct: my infrastructure work has centred on Azure and governed AI workflows, so the underlying platform and governance principles transfer without claiming those tools directly.",
       "I have production Terraform experience from my platform work."
     );
-    const adjacentReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: adjacentClaim });
+    const adjacentReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: adjacentClaim });
     assert.ok(/\[FAIL\] Gap honesty/.test(adjacentReview) && adjacentReview.includes("Terraform: \"I have production Terraform experience"), "prompt review: adjacent-only tool claimed as direct caught");
 
     // Review: a bare "X is a direct match" assertion for a gap/adjacent tool blocked.
@@ -673,7 +703,7 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
       "Terraform and AI-SDLC are adjacent rather than direct: my infrastructure work has centred on Azure and governed AI workflows, so the underlying platform and governance principles transfer without claiming those tools directly.",
       "Terraform is a direct match for this role."
     );
-    const bareReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: bareClaim });
+    const bareReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: bareClaim });
     assert.ok(/\[FAIL\] Gap honesty/.test(bareReview) && bareReview.includes("Terraform is a direct match"), "prompt review: bare direct-match assertion for adjacent-only tool caught");
 
     // Review: a tool absent from resume, JD and clarifications is blocked.
@@ -681,78 +711,31 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
       "My strongest matches are LLMOps, RAG retrieval, Python, Kubernetes and Azure.",
       "My strongest matches are LLMOps, RAG retrieval, Rust and COBOL."
     );
-    const inventedToolReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: inventedToolDraft });
+    const inventedToolReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: inventedToolDraft });
     assert.ok(/\[FAIL\] Tool grounding/.test(inventedToolReview) && inventedToolReview.includes("Rust") && inventedToolReview.includes("COBOL"), "prompt review: invented tool/technology caught");
 
     // Review: invented contact detail blocked.
     const wrongContact = promptLetter.replace("jane@example.com", "jane@other.example");
-    const contactReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: wrongContact });
+    const contactReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, draft: wrongContact });
     assert.ok(/\[FAIL\] Contact footer/.test(contactReview) && contactReview.includes("jane@other.example"), "prompt review: invented contact detail caught");
 
     // Unsupported static prompt claim: detected in the brief, allowed as a topic but blocked if copied as fact.
-    const weakBrief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: unsupportedPrompt });
+    const weakBrief = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: unsupportedPrompt, assessment: promptAssessment });
     assert.ok(/\[NOT EVIDENCED\] "After 15 years leading a 200-person consulting practice/.test(weakBrief), "prompt: unsupported static claim flagged");
     assert.ok(weakBrief.includes("Do not repeat this sentence as fact"), "prompt: unsupported claim instruction present");
     const copiedClaim = promptLetter.replace(
       "After years of independent building and contract/advisory engagements, I am focusing on permanent roles where I can own end-to-end systems over the full product lifecycle.",
       "After 15 years leading a 200-person consulting practice, I am focusing on permanent roles where I can own end-to-end systems."
     );
-    const copiedClaimReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: unsupportedPrompt, draft: copiedClaim });
+    const copiedClaimReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: unsupportedPrompt, assessment: promptAssessment, draft: copiedClaim });
     assert.ok(/\[FAIL\] Prompt claims/.test(copiedClaimReview) && copiedClaimReview.includes("unsupported prompt claim repeated"), "prompt review: unsupported prompt claim repeated as fact caught");
 
     // Clarifications can resolve a placeholder the resume does not contain.
     const noLocationResume = promptResume.replace("Principal AI Platform Engineer, Leicester, UK", "Principal AI Platform Engineer");
-    const noLocationBrief = await handler.call(ctx, { resume: noLocationResume, jobDescription: promptJd, prompt: clientPrompt });
+    const noLocationBrief = await handler.call(ctx, { resume: noLocationResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment });
     assert.ok(noLocationBrief.includes("[Leicester / London] → NEEDS CLARIFICATION"), "prompt: unresolved location alternative is not guessed");
-    const clarifiedBrief = await handler.call(ctx, { resume: noLocationResume, jobDescription: promptJd, prompt: clientPrompt, clarifications: "I am based in Leicester and open to hybrid working in London." });
+    const clarifiedBrief = await handler.call(ctx, { resume: noLocationResume, jobDescription: promptJd, prompt: clientPrompt, assessment: promptAssessment, clarifications: "I am based in Leicester and open to hybrid working in London." });
     assert.ok(clarifiedBrief.includes("[Leicester / London] → RESOLVED: \"Leicester\" (source: clarifications)"), "prompt: clarification resolves location placeholder");
-
-    console.log("PASS write-cover-letter prompt mode: runtime prompt contract + Resume × JD cross-section + placeholder resolution + claims audit + prompt-specific review");
-  }
-
-  // ------------------------------------------------- cross-section-resume-jd
-  {
-    const { plugin, handler } = loadSkill("cross-section-resume-jd", 5, []);
-    assert.deepStrictEqual(Object.keys(plugin.entrypoint.params).sort(), ["clarifications", "draft", "jobDescription", "prompt", "resume"].sort());
-    const ctx = makeCtx(plugin);
-
-    const out = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt });
-    assert.strictEqual(typeof out, "string");
-    assert.ok(out.startsWith("RESUME × JD CROSS-SECTION — Principal AI Platform Engineer at Globex"), "cross: role and company header");
-    assert.ok(/Coverage: \d+ direct \| \d+ adjacent \| [1-9]\d* gap \| \d+ unverified/.test(out), "cross: coverage summary");
-    assert.ok(out.includes("Candidate: Jane Smith — Leicester, UK — about 14 years of experience"), "cross: candidate context from resume with merged experience intervals");
-    assert.ok(out.includes("Role context: Permanent | Hybrid | London | Principal"), "cross: role context from JD");
-    assert.ok(out.includes("Domain: AI/ML") && out.includes("Prompt: client prompt supplied"), "cross: domain and prompt status");
-    assert.ok(out.includes("Requested length: 260-340 words"), "cross: prompt word range parsed");
-    assert.ok(out.includes('Salutation: "Dear Engineering Leadership Team,"'), "cross: salutation alternatives resolved");
-    assert.ok(out.includes('Sign-off: "Kind regards,"'), "cross: sign-off parsed");
-    assert.ok(out.includes("1. What I Understand From Your Role & Priorities; 2. Why Moving to a Permanent Role Now; 3. How My Skills & Experience Align; 4. Fit & Next Steps"), "cross: headings parsed in order");
-    assert.ok(out.includes('Resolved contact footer: "+44 7700 900123 | jane@example.com" then "janedoe.dev | github.com/janesmith"'), "cross: contact footer resolved from resume");
-    assert.ok(out.includes("Prompt asks for a permanent role: yes (JD says Permanent)"), "cross: employment context comparison");
-    assert.ok(out.includes("# Requirement Cross-Section (JD requirement × resume evidence)") && out.includes("| # | JD requirement (role context) | Resume evidence (candidate context) | Status | How to use in the letter |"), "cross: requirement matrix header");
-    assert.ok(out.includes('"Built production LLMOps and RAG retrieval pipelines in Python for high-trust clients, cutting support handling time by 38%."'), "cross: exact resume quote used");
-    assert.ok(out.includes("| GAP |") && out.includes("— no resume evidence"), "cross: gap row has no fabricated evidence");
-    assert.ok(out.includes("| ADJACENT |") && out.includes("Adjacent: Terraform (adjacent: Infrastructure as Code)") && out.includes("do not imply direct use of Terraform"), "cross: adjacent tool uses sibling evidence and forbids direct-use claims");
-    assert.ok(out.includes("| DIRECT |") && out.includes("Direct proof for MLOps / LLMOps"), "cross: direct match row");
-    assert.ok(out.includes("# JD Priorities × Resume Evidence") && out.includes("[DIRECT] You will lead the platform strategy"), "cross: JD priorities mapped to resume evidence");
-    assert.ok(out.includes("[Exact Role Title from JD] → RESOLVED: \"Principal AI Platform Engineer\" (source: JD role title)"), "cross: role placeholder resolved");
-    assert.ok(out.includes("[Company Name] → RESOLVED: \"Globex\" (source: JD company)"), "cross: company placeholder resolved");
-    assert.ok(out.includes("[Leicester / London] → RESOLVED: \"Leicester\" (source: resume location)"), "cross: location placeholder resolved from resume");
-    assert.ok(out.includes("[Phone Number] → RESOLVED: \"+44 7700 900123\"") && out.includes("[Email Address] → RESOLVED: \"jane@example.com\""), "cross: contact placeholders resolved");
-    assert.ok(out.includes("[Blog / Portfolio URL] → RESOLVED: \"janedoe.dev\"") && out.includes("[GitHub URL] → RESOLVED: \"github.com/janesmith\""), "cross: portfolio and GitHub placeholders resolved");
-    assert.ok(out.includes("[1–2 concise sentences opening") && out.includes("INSTRUCTION: writer instruction"), "cross: descriptive placeholder kept as writer instruction");
-    assert.ok(out.includes("suggested wording: \"open to hybrid working in London\""), "cross: work-mode instruction derives from JD context");
-    assert.ok(out.includes("Placeholders: 10 found, 8 resolved, 2 writer instructions, 0 need clarification, 0 optional and missing"), "cross: placeholder counts");
-    assert.ok(out.includes("[SUPPORTED] \"After years of independent building") && out.includes("Prompt Claims Audit"), "cross: supported prompt claim audited");
-    assert.ok(out.includes("# Do-Not-Claim List") && out.includes("- Terraform — only adjacent evidence (Infrastructure as Code); do not imply direct use") && out.includes("- AI-SDLC — no resume evidence"), "cross: do-not-claim list includes adjacent and gap terms");
-    assert.ok(out.includes("# Strongest Evidence to Lead With") && out.includes("maps to: MLOps/LLMOps, governed AI/agentic workflows"), "cross: strongest evidence ranked");
-    assert.ok(out.includes("# Handoff") && out.includes("write-cover-letter") && out.includes("crossSection"), "cross: handoff contract documented");
-
-    // Without a prompt, no prompt contract sections are invented.
-    const noPrompt = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd });
-    assert.ok(noPrompt.startsWith("RESUME × JD CROSS-SECTION") && noPrompt.includes("Prompt: not supplied"), "cross: prompt optional");
-    assert.ok(!noPrompt.includes("# Client Prompt Contract") && !noPrompt.includes("# Prompt Placeholder Resolution") && !noPrompt.includes("# Prompt Claims Audit"), "cross: no prompt sections without a prompt");
-    assert.ok(noPrompt.includes("| GAP |") && noPrompt.includes("Built production LLMOps"), "cross: resume × JD matrix still computed");
 
     // Structured extract-job-description output is understood as role context.
     const structuredJd = [
@@ -785,63 +768,16 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
       "MISSING INFORMATION",
       "- Salary not stated in the page.",
     ].join("\n");
-    const structuredOut = await handler.call(ctx, { resume: promptResume, jobDescription: structuredJd, prompt: clientPrompt });
-    assert.ok(structuredOut.startsWith("RESUME × JD CROSS-SECTION — Principal AI Platform Engineer at Globex"), "cross: structured extract identity parsed");
-    assert.ok(structuredOut.includes("Role context: Permanent | Hybrid | London | Principal"), "cross: structured extract role context parsed");
-    assert.ok(structuredOut.includes("| Terraform |") && structuredOut.includes("| ADJACENT |") && structuredOut.includes("| GAP |") && structuredOut.includes("AI-SDLC standards"), "cross: structured requirements parsed and split without treating tools list as requirements");
-    assert.ok(structuredOut.includes("Lead the platform strategy and own retrieval reliability"), "cross: structured responsibilities mapped as priorities");
-    assert.ok(!structuredOut.includes("Salary not stated in the page") && !structuredOut.includes("| Python | — no resume evidence"), "cross: missing-information and tools sections do not become requirements");
+    const structuredAssessment = await assessHandler.call(assessCtx, { resume: promptResume, jobDescription: structuredJd });
+    const structuredBrief = await handler.call(ctx, { resume: promptResume, jobDescription: structuredJd, prompt: clientPrompt, assessment: structuredAssessment });
+    assert.ok(structuredBrief.includes("RESUME × JD CROSS-SECTION — Principal AI Platform Engineer at Globex"), "prompt: structured extract identity parsed");
+    assert.ok(structuredBrief.includes("Role context: Permanent | Hybrid | London | Principal"), "prompt: structured extract role context parsed");
+    assert.ok(structuredBrief.includes("| ADJACENT |") && structuredBrief.includes("AI-SDLC"), "prompt: structured requirements flow through the assessment map");
+    assert.ok(structuredBrief.includes("[DIRECT] Lead the platform strategy"), "prompt: structured responsibilities mapped as priorities");
+    const structuredCross = structuredBrief.split("--- CROSS-SECTION START ---")[1].split("--- CROSS-SECTION END ---")[0];
+    assert.ok(!structuredCross.includes("Salary not stated in the page"), "prompt: missing-information section does not become a requirement");
 
-    // Input guards.
-    const missing = await handler.call(ctx, { resume: "", jobDescription: "" });
-    assert.ok(missing.includes("CROSS-SECTION SKILL - INPUT NEEDED"), "cross: missing inputs rejected");
-    const placeholder = await handler.call(ctx, { resume: "<paste resume here>", jobDescription: promptJd });
-    assert.ok(placeholder.includes("INPUT NEEDED"), "cross: placeholder resume rejected");
-
-    // Unresolved placeholder is never guessed.
-    const noLocationResume = promptResume.replace("Principal AI Platform Engineer, Leicester, UK", "Principal AI Platform Engineer");
-    const unresolved = await handler.call(ctx, { resume: noLocationResume, jobDescription: promptJd, prompt: clientPrompt });
-    assert.ok(unresolved.includes("[Leicester / London] → NEEDS CLARIFICATION") && unresolved.includes("none of the prompt alternatives match"), "cross: unresolved placeholder marked for clarification");
-    const resolvedByClarification = await handler.call(ctx, { resume: noLocationResume, jobDescription: promptJd, prompt: clientPrompt, clarifications: "Based in Leicester." });
-    assert.ok(resolvedByClarification.includes("[Leicester / London] → RESOLVED: \"Leicester\" (source: clarifications)"), "cross: clarifications resolve placeholder");
-    const optionalMissing = await handler.call(ctx, { resume: "Alex Doe — Platform Engineer, Leeds, UK\nEXPERIENCE\nBuilt Kubernetes platforms, 2018 - Present.", jobDescription: promptJd, prompt: clientPrompt });
-    assert.ok(optionalMissing.includes("[Phone Number] → OPTIONAL MISSING") && optionalMissing.includes("omit this optional contact field"), "cross: missing contact field is optional, not invented");
-
-    // Unsupported static prompt claim flagged.
-    const weak = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: unsupportedPrompt });
-    assert.ok(/\[NOT EVIDENCED\] "After 15 years leading a 200-person consulting practice/.test(weak) && weak.includes("Do not repeat this sentence as fact"), "cross: unsupported prompt claim flagged");
-
-    // Standalone review of generated output approved.
-    const review = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: out });
-    assert.ok(review.includes("CROSS-SECTION REVIEW — APPROVED"), "cross review: generated cross-section approved");
-    assert.ok(/\[PASS\] Evidence fidelity/.test(review) && /\[PASS\] Status honesty/.test(review) && /\[PASS\] Requirement coverage/.test(review), "cross review: quotes, statuses and coverage checked");
-    assert.ok(/\[PASS\] Prompt sections/.test(review) && /\[PASS\] Unresolved placeholders/.test(review) && /\[PASS\] Prompt claims audit/.test(review), "cross review: prompt sections, placeholders and claims checked");
-    assert.ok(!/\[FAIL\]/.test(review), "cross review: clean cross-section has no failures");
-
-    // Review catches a fabricated quote and an inflated status.
-    const badDraft = out
-      .replace('"Built production LLMOps and RAG retrieval pipelines in Python for high-trust clients, cutting support handling time by 38%."', '"Built the Terraform AI platform for 200 engineers."')
-      .replace(/(\|\s*\d+\s*\|\s*Terraform\s*\|[^|\n]*\|)\s*ADJACENT\s*\|/, "$1 DIRECT |");
-    const badReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: badDraft });
-    assert.ok(badReview.includes("CROSS-SECTION REVIEW — CHANGES NEEDED"), "cross review: bad cross-section rejected");
-    assert.ok(/\[FAIL\] Evidence fidelity/.test(badReview) && badReview.includes("Terraform AI platform for 200 engineers"), "cross review: fabricated quote caught");
-    assert.ok(/\[FAIL\] Status honesty/.test(badReview) && badReview.includes("Terraform: drafted DIRECT, computed ADJACENT"), "cross review: adjacent upgraded to direct caught");
-
-    // Review catches a dropped requirement row.
-    const droppedRow = out.split("\n").filter((line) => !/^\|\s*6\s*\|/.test(line)).join("\n");
-    const droppedReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: clientPrompt, draft: droppedRow });
-    assert.ok(/\[FAIL\] Requirement coverage/.test(droppedReview) && droppedReview.includes("missing 1 requirement"), "cross review: dropped requirement row caught");
-
-    // Review catches an unsupported prompt claim marked as supported.
-    const unsupportedOut = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: unsupportedPrompt });
-    assert.ok(unsupportedOut.includes("[NOT EVIDENCED]"), "cross: unsupported claim appears in generated audit");
-    const unsupportedReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: unsupportedPrompt, draft: unsupportedOut });
-    assert.ok(unsupportedReview.includes("CROSS-SECTION REVIEW — APPROVED"), "cross review: generated cross-section with flagged claim approved");
-    const promotedClaim = unsupportedOut.replace("[NOT EVIDENCED]", "[SUPPORTED]");
-    const promotedReview = await handler.call(ctx, { resume: promptResume, jobDescription: promptJd, prompt: unsupportedPrompt, draft: promotedClaim });
-    assert.ok(/\[FAIL\] Prompt claims audit/.test(promotedReview), "cross review: unsupported prompt claim promoted to supported caught");
-
-    console.log("PASS cross-section-resume-jd: JD × resume evidence matrix + prompt contract + placeholders + claims audit + review");
+    console.log("PASS write-cover-letter prompt mode: runtime prompt contract + authoritative assess-job-fit cross-section + placeholder resolution + claims audit + prompt-specific review");
   }
 
   // ------------------------------------------------------------ edit-british-english
@@ -1218,7 +1154,7 @@ for (const slug of ["assess-job-fit", "extract-job-description", "write-cover-le
   {
     // write-cover-letter: clarification gate, ended date ranges, fabricated
     // numbers, units, placeholder answers and no-resume approval.
-    const { handler } = loadSkill("write-cover-letter", 8, SETUP_KEYS);
+    const { handler } = loadSkill("write-cover-letter", 7, SETUP_KEYS);
     const ctx = makeCtx({ name: "Write Cover Letter", hubId: "write-cover-letter", version: "1.0.0" }, {});
 
     const noClarifications = await handler.call(ctx, { ...CONTACT, resume, jobDescription });

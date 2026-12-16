@@ -4,8 +4,8 @@
   "hubId": "write-cover-letter",
   "name": "Write Cover Letter",
   "schema": "skill-1.0.0",
-  "version": "5.0.0",
-  "description": "Writes and reviews a cover letter from a resume, job description and optional fit assessment, in two modes. Default mode: asks targeted clarification questions before drafting, then produces a 420-560 word letter starting directly with `Dear Hiring Team,` and ending with the candidate's name; gaps use only candidate-confirmed plans and every number traces to the resume or clarifications. Client-prompt mode: when `prompt` is supplied, the client prompt controls format, structure, tone, salutation, headings, contact footer and word range while the resume, JD and clarifications control every fact. It parses the prompt contract, builds an explicit Resume × JD cross-section (direct / adjacent / gap with exact resume quotes), resolves placeholders, audits prompt claims, and delivers the finished letter as a real .docx through AnythingLLM's built-in Document Generation tool (create-docx-file) unless the prompt asks for plain text. Call again with `draft` for deterministic review: default checks or prompt-specific word range, headings, placeholders, contact footer, cross-section alignment, gap honesty, claims audit and zero fabrication.",
+  "version": "6.0.0",
+  "description": "Writes and reviews a cover letter from a resume, job description and fit assessment, in two modes. Default mode: asks targeted clarification questions before drafting, then produces a 420-560 word letter starting directly with `Dear Hiring Team,` and ending with the candidate's name; gaps use only candidate-confirmed plans and every number traces to the resume or clarifications. Client-prompt mode: when `prompt` is supplied, `assessment` (the assess-job-fit output) is required and authoritative; the client prompt controls format, structure, tone, salutation, headings, contact footer and word range while the resume, JD and clarifications control every fact. It parses the prompt contract, derives an explicit Resume × JD cross-section from the assessment's MET/PARTIAL/GAP statuses and evidence quotes, resolves placeholders, audits prompt claims, and delivers the finished letter as a real .docx through AnythingLLM's built-in Document Generation tool (create-docx-file) unless the prompt asks for plain text. Call again with `draft` for deterministic review: default checks or prompt-specific word range, headings, placeholders, contact footer, cross-section alignment, gap honesty, claims audit and zero fabrication.",
   "author": "local",
   "license": "MIT",
   "entrypoint": {
@@ -20,19 +20,15 @@
         "type": "string"
       },
       "prompt": {
-        "description": "Optional. Client-supplied letter instructions/template (word range, salutation, headings, placeholders, tone, contact footer). When present the skill runs client-prompt mode: the prompt controls format and structure, never facts; the skill returns a prompt-specific brief with a Resume × JD cross-section. The default 420-560 word template and clarification gate do not apply.",
-        "type": "string"
-      },
-      "crossSection": {
-        "description": "Optional. Output of cross-section-resume-jd. In client-prompt mode it is embedded as the authoritative evidence map; if omitted the cross-section is computed from the resume, jobDescription and prompt.",
+        "description": "Optional. Client-supplied letter instructions/template (word range, salutation, headings, placeholders, tone, contact footer). When present the skill runs client-prompt mode and requires `assessment`: the prompt controls format and structure, never facts; the skill returns a prompt-specific brief with a Resume × JD cross-section derived from the assessment. The default 420-560 word template and clarification gate do not apply.",
         "type": "string"
       },
       "draft": {
-        "description": "Optional. An existing cover letter to review. When present, the skill runs deterministic review instead of generation; with `prompt` supplied it checks the prompt contract and cross-section alignment.",
+        "description": "Optional. An existing cover letter to review. When present, the skill runs deterministic review instead of generation; with `prompt` supplied it checks the prompt contract and cross-section alignment against `assessment`.",
         "type": "string"
       },
       "assessment": {
-        "description": "Optional. The completed assess-job-fit output. In default mode its MET/PARTIAL/GAP map drives clarification questions and review; in client-prompt mode it is optional context for the cross-section.",
+        "description": "The completed assess-job-fit output. Required in client-prompt mode: its Requirement Map (numbered [MET]/[PARTIAL]/[GAP]/[UNVERIFIED] rows with Evidence quotes) is the single source of truth for the letter's DIRECT/ADJACENT/GAP/UNVERIFIED cross-section, so the letter and the fit assessment cannot disagree. Optional in default mode, where its map drives clarification questions and review.",
         "type": "string"
       },
       "clarifications": {
@@ -66,8 +62,8 @@
       "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"assessment\": \"<paste assessment>\", \"clarifications\": \"<paste answers>\", \"candidateName\": \"Jane Smith\"}"
     },
     {
-      "prompt": "@agent use write-cover-letter with this client prompt and my resume/JD. Resume: <paste resume>. Job description: <paste JD>. Prompt: <paste client prompt/template>.",
-      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"prompt\": \"<paste client prompt/template>\"}"
+      "prompt": "@agent use write-cover-letter with this client prompt and my resume/JD. Resume: <paste resume>. Job description: <paste JD>. Fit assessment: <paste assess-job-fit output>. Prompt: <paste client prompt/template>.",
+      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"assessment\": \"<paste assess-job-fit output>\", \"prompt\": \"<paste client prompt/template>\"}"
     },
     {
       "prompt": "@agent use write-cover-letter to review this draft against the resume, job description and fit assessment. Draft: <paste cover letter>. Resume: <paste resume>. Job description: <paste JD>. Fit assessment: <paste assessment>.",

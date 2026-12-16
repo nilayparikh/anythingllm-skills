@@ -33,16 +33,22 @@ application is worth the effort.
 
 ## Handoff to `write-cover-letter`
 
-Pass the completed assessment as `assessment` to `write-cover-letter`:
+The fixed pipeline is `extract-job-description → assess-job-fit →
+write-cover-letter`. Pass the completed assessment as `assessment` to
+`write-cover-letter`:
 
-- `MET` becomes a direct-match bullet;
-- `PARTIAL` becomes a partial-match bullet, with the tool difference and shared
-  principle named;
-- `GAP` / `UNVERIFIED` becomes a gap with a concrete plan.
+- in client-prompt mode `assessment` is **required** and authoritative: the
+  `# Requirement Map` rows and `Evidence:` quotes become the letter's
+  Resume × JD cross-section (`MET → DIRECT`, `PARTIAL → ADJACENT`, `GAP → GAP`,
+  `UNVERIFIED → UNVERIFIED`), and a missing or unparsable assessment returns
+  `ASSESSMENT NEEDED` instead of drafting;
+- in default mode `MET` becomes a direct-match bullet, `PARTIAL` becomes a
+  partial-match bullet with the tool difference and shared principle named, and
+  `GAP` / `UNVERIFIED` becomes a gap with a concrete plan.
 
 The letter's review mode compares its MATCH / PARTIAL / GAP sections with this
 assessment and warns when a material requirement is not reflected. The two
-outputs should tell the same story.
+outputs therefore tell the same story.
 
 ## Output
 
@@ -138,6 +144,15 @@ Each requirement is matched in this order:
 4. known skill and tool terms → direct match, or adjacent group evidence for `PARTIAL`;
 5. generic keyword overlap → `MET` at 60%+, `PARTIAL` at 30%+, otherwise `GAP`;
 6. stated years → upgrades a pure years requirement when the resume shows enough, and downgrades or fails one when it shows fewer. A compound clause (`10+ years, including 2 with Kubernetes`) is governed by the main threshold.
+
+The known-term taxonomy covers modern AI and platform vocabulary as well as
+standard tools: AI-SDLC, MLOps/LLMOps, RAG/retrieval, agentic AI, AI and data
+governance, infrastructure as code, reliability, architecture, platform
+engineering and strategy, technical leadership, cross-team enablement, and
+testing/evaluation. Sibling groups classify transferable evidence as `PARTIAL`
+(for example, Terraform is `PARTIAL` when the resume evidences infrastructure as
+code), and a missing term inside a mixed requirement is named explicitly in the
+`Note:` line (for example, `no evidence for AI-SDLC`).
 
 Soft requirements (communication, stakeholder management, problem solving) that
 cannot be proved from a resume line are `UNVERIFIED`, not fake `MET`s.

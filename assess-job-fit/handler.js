@@ -87,6 +87,20 @@ const SKILLS = [
   ["Problem solving", /\bproblem[- ]solving\b|\banalytical\b/i, "soft"],
   ["Degree", /\b(?:bachelor|master|phd|doctorate|degree)\b/i, "education"],
   ["English", /\benglish\b/i, "language"],
+  ["Infrastructure as Code", /\b(?:infrastructure as code|iac)\b/i, "iac"],
+  ["Reliability", /\b(?:reliability|reliable|site reliability|error budget|slo|sla)\b/i, "reliability"],
+  ["Architecture", /\b(?:architecture|architectural|system design|systems design)\b/i, "architecture"],
+  ["AI governance", /\b(?:ai governance|responsible ai|model governance|governed ai|ai (?:risk|guardrails?|safety|assurance))\b/i, "governance"],
+  ["Data governance", /\b(?:data governance|data quality|data lineage|data catalog(?:ue)?)\b/i, "governance"],
+  ["MLOps / LLMOps", /\b(?:mlops|llmops|model ops|model lifecycle|model deployment|model serving)\b/i, "ml"],
+  ["Agentic AI", /\b(?:agentic|ai agents?|agent workflows?|multi[- ]agent)\b/i, "ml"],
+  ["RAG / retrieval", /\b(?:rag|retrieval(?:[- ]augmented)?|vector (?:db|database|store|search)|embeddings?|semantic search|hybrid search)\b/i, "ml"],
+  ["Platform engineering", /\b(?:platform engineering|internal developer platform|developer platform|idp)\b/i, "platform"],
+  ["Platform strategy", /\bplatform (?:strategy|roadmap|standards?|ownership)\b/i, "leadership"],
+  ["Technical leadership", /\b(?:technical leadership|tech lead|architectural ownership|engineering standards?|platform standards?)\b/i, "leadership"],
+  ["Cross-team enablement", /\bcross[- ]team\b|\benablement\b|\benabl(?:e|ing) (?:teams|delivery|engineers)\b/i, "leadership"],
+  ["AI-SDLC", /\b(?:ai[- ]sdlc|secure sdlc|sdlc|software development lifecycle)\b/i, "engineering"],
+  ["Testing / evaluation", /\b(?:evaluation|evals?|test strategy|automated testing|unit tests?|integration tests?)\b/i, "engineering"],
 ];
 
 const GROUPS = new Map();

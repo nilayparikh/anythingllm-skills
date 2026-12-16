@@ -3,6 +3,51 @@
 All notable changes to these skills are recorded here. Versions are per skill
 because AnythingLLM installs each skill folder independently.
 
+## `assess-job-fit` 1.3.0 · `write-cover-letter` 6.0.0 — 2026-12-16
+
+### Changed — fixed pipeline
+
+- The workflow is now `extract-job-description → assess-job-fit →
+  write-cover-letter`: always run `assess-job-fit` first and pass its full
+  output to `write-cover-letter` as `assessment`.
+- `write-cover-letter` client-prompt mode requires `assessment` and treats its
+  `# Requirement Map` as the single authoritative requirement map. Missing,
+  short or unparsable assessments return
+  `COVER LETTER SKILL - ASSESSMENT NEEDED` with the exact `assess-job-fit →
+  write-cover-letter` call instructions; nothing is generated or reviewed.
+- The Resume × JD cross-section in client-prompt mode is now derived from the
+  assessment: `MET → DIRECT`, `PARTIAL → ADJACENT`, `GAP → GAP`,
+  `UNVERIFIED → UNVERIFIED`, with the exact `Evidence:` quotes and `Note:`
+  details (adjacent evidence with sibling, missing terms, year notes). The
+  cross-section header names `assess-job-fit` as its source; the full assessment
+  is embedded verbatim as the authoritative reference.
+- The prompt-mode requirement extractor and local reclassification are removed
+  from `write-cover-letter`; the skill now owns only what `assess-job-fit` does
+  not produce: prompt contract parsing, placeholder resolution, contact footer
+  resolution, JD priorities mapped to resume evidence, prompt claims audit and
+  prompt-specific review. Review recomputes the assessment-derived map and
+  requires `assessment`.
+- Removed the redundant `cross-section-resume-jd` skill (folder and all
+  references) and the `crossSection` parameter from `write-cover-letter`.
+  Parameter count is now 7: `resume`, `jobDescription`, `prompt`, `assessment`,
+  `draft`, `clarifications`, `candidateName`.
+- Default (no-prompt) mode is unchanged; `assessment` remains optional there.
+
+### Added — `assess-job-fit` 1.3.0
+
+- Extended the skill taxonomy with modern AI/platform terms: AI-SDLC,
+  MLOps/LLMOps, RAG/retrieval, agentic AI, AI governance, data governance,
+  infrastructure as code, reliability, architecture, platform engineering,
+  platform strategy, technical leadership, cross-team enablement and
+  testing/evaluation. Terraform now classifies as `PARTIAL` via the
+  Infrastructure as Code sibling, and a missing term inside a mixed requirement
+  (such as AI-SDLC) is named explicitly.
+
+### Changed — repository
+
+- Root README, skill READMEs, `package.json`, `SECURITY.md`, `CONTRIBUTING.md`
+  and tests updated for four skills. Test fixtures remain synthetic.
+
 ## `cross-section-resume-jd` 1.0.0 · `write-cover-letter` 5.0.0 — 2026-12-16
 
 ### Added — `cross-section-resume-jd`

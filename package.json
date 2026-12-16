@@ -2,11 +2,11 @@
   "name": "anythingllm-career-skills",
   "version": "1.0.0",
   "private": true,
-  "description": "Five self-contained AnythingLLM agent skills for resume-to-JD cross-sectioning, job-fit assessment, job-description extraction, prompt-driven cover-letter writing and British English.",
+  "description": "Four self-contained AnythingLLM agent skills for job-description extraction, job-fit assessment, prompt-driven cover-letter writing and British English.",
   "license": "MIT",
   "scripts": {
     "test": "node tests/skills.test.js",
-    "check": "node --check assess-job-fit/handler.js && node --check cross-section-resume-jd/handler.js && node --check edit-british-english/handler.js && node --check extract-job-description/handler.js && node --check write-cover-letter/handler.js && node --check tests/skills.test.js"
+    "check": "node --check assess-job-fit/handler.js && node --check edit-british-english/handler.js && node --check extract-job-description/handler.js && node --check write-cover-letter/handler.js && node --check tests/skills.test.js"
   },
   "engines": {
     "node": ">=18"

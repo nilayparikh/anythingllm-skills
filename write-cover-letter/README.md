@@ -1,15 +1,17 @@
 # Write Cover Letter — AnythingLLM Agent Skill
 
-Writes and reviews a cover letter from a resume, job description and optional
+Writes and reviews a cover letter from a resume, job description and
 `assess-job-fit` output in **two modes**:
 
 | Mode | When | Controls format |
 |---|---|---|
-| **Default** | no `prompt` | Built-in 420–560 word letter starting with `Dear Hiring Team,`; clarification gate first |
-| **Client prompt** | `prompt` supplied | The runtime client prompt controls length, salutation, headings, template blocks, sign-off, contact footer and tone; the resume + JD control every fact |
+| **Default** | no `prompt` | Built-in 420–560 word letter starting with `Dear Hiring Team,`; clarification gate first; `assessment` optional |
+| **Client prompt** | `prompt` supplied | The runtime client prompt controls length, salutation, headings, template blocks, sign-off, contact footer and tone; the resume + JD + **required** `assessment` control every fact |
 
 The prompt is runtime input. No client prompt, template, candidate name or target
-role is hardcoded in the handler.
+role is hardcoded in the handler. In client-prompt mode the `assess-job-fit`
+output is the single source of truth for the Resume × JD cross-section: always
+run `assess-job-fit` first and pass its full output as `assessment`.
 
 ## Output — a real .docx, not markdown
 
@@ -30,17 +32,25 @@ markdown. A manual Google Sans specification is included for hand-built files.
 
 ## Mode 1 — Client prompt mode (`prompt` supplied)
 
-Pass the client's prompt/template as `prompt`:
+Pass the `assess-job-fit` output as `assessment` and the client's prompt/template
+as `prompt`:
 
 ```json
 {
   "resume": "<full resume>",
   "jobDescription": "<full JD>",
+  "assessment": "<full assess-job-fit output>",
   "prompt": "<client prompt / template>",
-  "crossSection": "<optional cross-section-resume-jd output>",
   "clarifications": "<optional candidate facts>"
 }
 ```
+
+`assessment` is required. If it is missing, too short or has no parsable
+`# Requirement Map` with numbered `[MET]` / `[PARTIAL]` / `[GAP]` /
+`[UNVERIFIED]` rows, the skill returns
+`COVER LETTER SKILL - ASSESSMENT NEEDED` with the exact `assess-job-fit →
+write-cover-letter` call instructions and generates nothing. The same applies to
+review mode (`draft` + `prompt` without `assessment`).
 
 The skill returns a **client-prompt brief** immediately (no clarification gate)
 that contains:
@@ -78,15 +88,17 @@ that contains:
 ### The Resume × JD cross-section
 
 Every client-prompt brief includes a deterministic mapping of **role context**
-(JD) against **candidate context** (resume), with exact evidence quotes:
+(JD) against **candidate context** (resume), derived from the authoritative
+`assess-job-fit` requirement map with its exact evidence quotes:
 
 ```text
 RESUME × JD CROSS-SECTION — <Role> at <Company>
+Source: assess-job-fit requirement map — verdict: <verdict>; statuses are authoritative
 Coverage: N direct | N adjacent | N gap | N unverified
 
 # Context Snapshot
 # Client Prompt Contract
-# Requirement Cross-Section (JD requirement × resume evidence)
+# Requirement Cross-Section (assess-job-fit status × resume evidence)
 | # | JD requirement (role context) | Resume evidence (candidate context) | Status | How to use in the letter |
 # JD Priorities × Resume Evidence
 # Prompt Placeholder Resolution
@@ -95,26 +107,29 @@ Coverage: N direct | N adjacent | N gap | N unverified
 # Strongest Evidence to Lead With
 ```
 
-| Status | Meaning | How the letter must use it |
-|---|---|---|
-| `DIRECT` | Exact capability appears in the resume | Use the exact scope/metric |
-| `ADJACENT` | Only a sibling capability is evidenced | Lead with the direct part; name the tool/scope difference; never imply exact use |
-| `GAP` | No resume evidence | Do not claim; omit or use only a clarified plan |
-| `UNVERIFIED` | Eligibility, language or soft claim not provable from the resume | Confirm before claiming |
+| Assessment status | Cross-section status | Meaning | How the letter must use it |
+|---|---|---|---|
+| `MET` | `DIRECT` | Exact capability appears in the resume | Use the exact scope/metric |
+| `PARTIAL` | `ADJACENT` | Only a sibling capability is evidenced | Lead with the direct part; name the tool/scope difference; never imply exact use |
+| `GAP` | `GAP` | No resume evidence | Do not claim; omit or use only a clarified plan |
+| `UNVERIFIED` | `UNVERIFIED` | Eligibility, language or soft claim not provable from the resume | Confirm before claiming |
 
-Comma- or `and`-separated requirement lists are split into individual rows when
-both sides are recognised skills (`Terraform and FinOps` becomes two rows). If a
-requirement still mixes direct, adjacent and missing terms, the row is
-`ADJACENT` and the bridge names each part. Every gap term and every
-only-adjacent tool goes on the do-not-claim list.
+Requirement rows, statuses and evidence quotes come only from the assessment's
+`# Requirement Map`. The skill parses the `Note:` lines for adjacent evidence
+(`adjacent evidence only for X (adjacent: Y)`), missing terms (`no evidence for
+X`) and year notes, and does not reclassify a requirement locally — changing a
+row in the assessment changes the cross-section. Every gap, unverified and
+only-adjacent term goes on the do-not-claim list. JD priorities are mapped
+separately against resume evidence for role-understanding sections. The full
+assessment is also embedded verbatim between `--- ASSESSMENT START ---` and
+`--- ASSESSMENT END ---` as the authoritative reference.
 
-The brief may also carry the output of `cross-section-resume-jd` as
-`crossSection`; when omitted, the same cross-section is computed internally.
+### Prompt-mode review (`draft` + `prompt` + `assessment`)
 
-### Prompt-mode review (`draft` + `prompt`)
-
-Call the skill again with `prompt` and `draft` to review a finished letter. The
-review uses the prompt's contract, not the default template:
+Call the skill again with `prompt`, `assessment` and `draft` to review a finished
+letter. `assessment` is required and the review recomputes the same
+assessment-derived cross-section. It uses the prompt's contract, not the default
+template:
 
 | Check | What it verifies |
 |---|---|
@@ -126,8 +141,8 @@ review uses the prompt's contract, not the default template:
 | No placeholder brackets | no `[...]` placeholders remain |
 | Contact footer | resolved contact details present; no invented phone/email/URL |
 | Prompt claims | no `NOT EVIDENCED` prompt claim is repeated as fact |
-| Cross-section alignment | at least one DIRECT evidence term from the cross-section is reflected |
-| Gap honesty | no GAP or adjacent-only term is claimed as direct experience |
+| Cross-section alignment | at least one DIRECT evidence term from the assessment-derived cross-section is reflected |
+| Gap honesty | no GAP/UNVERIFIED or adjacent-only term from the assessment is claimed as direct experience |
 | Tool grounding | every named tool/technology and uppercase acronym appears in the resume, JD or clarifications (common abbreviations excepted) |
 | Clichés / hype | none |
 | Company-directed speculation | none |
@@ -220,16 +235,15 @@ and readability. Returns `COVER LETTER REVIEW — APPROVED` or
 
 ---
 
-## Parameters (8)
+## Parameters (7)
 
 | Param | Required | Description |
 |---|---|---|
 | `resume` | yes (generate) | Full resume/CV text — primary fact source; also used by review. |
 | `jobDescription` | yes (generate) | Full JD text. Optional when reviewing. |
-| `prompt` | no | Client-supplied letter prompt/template. Present → client-prompt mode. Also accepts `clientPrompt`, `userPrompt`, `customPrompt`, `instructions`, `template` or `letterPrompt` as handler aliases. |
-| `crossSection` | no | Output of `cross-section-resume-jd`; embedded as the authoritative evidence map in client-prompt mode. |
+| `prompt` | no | Client-supplied letter prompt/template. Present → client-prompt mode and requires `assessment`. Also accepts `clientPrompt`, `userPrompt`, `customPrompt`, `instructions`, `template` or `letterPrompt` as handler aliases. |
+| `assessment` | **yes in client-prompt mode** | Completed `assess-job-fit` output. In client-prompt mode its `# Requirement Map` (`[MET]` / `[PARTIAL]` / `[GAP]` / `[UNVERIFIED]` rows with `Evidence:` quotes) is the single source of truth for the cross-section and review; missing or unparsable input returns `ASSESSMENT NEEDED`. Optional in default mode, where its map drives clarification questions and review. |
 | `draft` | no | Existing letter → review mode instead of generation. |
-| `assessment` | no | Completed `assess-job-fit` output. Drives default-mode clarification questions and review; optional context in prompt mode. |
 | `clarifications` | no | Answers to clarification questions (default mode) or candidate-supplied facts (prompt mode: location, work mode, gap plans, contacts). |
 | `candidateName` | no | Full name for sign-off, DOCX file name and author metadata. Client-prompt mode falls back to the prompt/resume name, then `CANDIDATE_NAME`. |
 
@@ -254,15 +268,17 @@ extract-job-description → assess-job-fit → write-cover-letter (questions →
 Client-prompt pipeline:
 
 ```text
-write-cover-letter { resume, jobDescription, prompt }
+extract-job-description → assess-job-fit → write-cover-letter { resume, jobDescription, assessment, prompt }
+   ├─ requires assessment; returns ASSESSMENT NEEDED if it is missing or unparsable
    ├─ parses the prompt contract (length, salutation, headings, placeholders, footer)
-   ├─ builds Resume × JD cross-section (DIRECT / ADJACENT / GAP / UNVERIFIED)
+   ├─ derives Resume × JD cross-section from the assessment Requirement Map
+   │  (MET → DIRECT, PARTIAL → ADJACENT, GAP → GAP, UNVERIFIED → UNVERIFIED)
    ├─ resolves placeholders + audits static prompt claims
    └─ returns the prompt brief → agent calls create-docx-file
 ```
 
-Optionally run `cross-section-resume-jd` first and pass its output as
-`crossSection`; review the finished letter with `{ prompt, draft }`.
+Review the finished letter with the same `{ resume, jobDescription, assessment, prompt }`
+plus `draft`.
 
 ## Install
 
@@ -281,22 +297,24 @@ Letter** and **Document Generation**. Optionally set `CANDIDATE_NAME`.
 
 ## Usage
 
-Client-prompt mode:
+Client-prompt mode (run `assess-job-fit` first):
 
 ```text
-@agent use write-cover-letter with this client prompt.
+@agent use write-cover-letter with this assessment and client prompt.
 Resume: <paste resume>
 Job description: <paste JD>
+Assessment: <paste full assess-job-fit output>
 Prompt: <paste the full client prompt/template>
 ```
 
 Review a client-prompt draft:
 
 ```text
-@agent use write-cover-letter to review this draft against the same prompt, resume and JD.
+@agent use write-cover-letter to review this draft against the same prompt, resume, JD and assessment.
 Draft: <paste letter>
 Resume: <paste resume>
 Job description: <paste JD>
+Assessment: <paste full assess-job-fit output>
 Prompt: <paste client prompt/template>
 ```
 
@@ -324,12 +342,13 @@ No `common.js`, no dependencies, no build step.
 ## Troubleshooting
 
 - **`INPUT NEEDED`** — resume, JD, draft or prompt is empty or still a placeholder.
+- **`ASSESSMENT NEEDED`** — client-prompt mode requires the full `assess-job-fit` output in `assessment` (with its `# Requirement Map`); run `assess-job-fit` on the same resume and JD, then call again. Nothing is generated or reviewed.
 - **`CLARIFICATION NEEDED`** — default mode only; answer the questions and call again with `clarifications`.
 - **Client prompt returned the default brief** — check the `prompt` parameter is present and at least 20 characters, not a placeholder.
 - **Review flags `No placeholder brackets`** — fill or omit every `[...]` block; never leave template brackets in the letter.
 - **Review flags `Prompt claims`** — rewrite or remove the unsupported static prompt sentence; use supported evidence from the cross-section.
 - **Review flags `Cross-section alignment`** — name a DIRECT capability from the cross-section and support it with the quoted evidence.
-- **Review flags `Gap honesty`** — remove the direct claim for the gap term; use only adjacent evidence or omit it.
+- **Review flags `Gap honesty`** — remove the direct claim for the GAP/UNVERIFIED or adjacent-only term from the assessment; use only adjacent evidence or omit it.
 - **Review flags `Contact footer`** — use the resolved footer lines from the prompt contract; do not invent contact details.
 - **DOCX formatting differs from the CV** — the built-in tool uses Calibri and its own margins; use the manual spec in the brief for exact formatting.
 - **Skill not listed** — confirm `plugins\agent-skills\write-cover-letter\plugin.json` exists, `hubId` matches, `active`/`imported` are true, then reload.

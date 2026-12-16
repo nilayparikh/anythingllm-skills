@@ -26,7 +26,7 @@ its own.
 - [ ] Bump `version` in the skill's `plugin.json` (semver minor for behaviour,
       patch for docs only).
 - [ ] Add or update a regression test in `tests/skills.test.js`.
-- [ ] Run `npm test` (or `node tests/skills.test.js`) and confirm all five
+- [ ] Run `npm test` (or `node tests/skills.test.js`) and confirm all four
       skills pass.
 - [ ] Run `npm run check` to syntax-check every handler.
 - [ ] Update the root `README.md` and `CHANGELOG.md` when behaviour changes.
