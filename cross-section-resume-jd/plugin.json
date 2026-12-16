@@ -1,0 +1,52 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Mintplex-Labs/anything-llm/refs/heads/master/server/utils/agents/imported-manifest.schema.json",
+  "active": true,
+  "hubId": "cross-section-resume-jd",
+  "name": "Cross-Section Resume JD",
+  "schema": "skill-1.0.0",
+  "version": "1.0.0",
+  "description": "Cross-sections candidate context (resume) with role context (job description) and an optional client-supplied prompt. Returns a deterministic evidence matrix mapping each JD requirement and priority to exact resume quotes with DIRECT / ADJACENT / GAP / UNVERIFIED statuses, a parsed client prompt contract (word range, salutation, headings, sign-off), placeholder resolution, a prompt claims audit and a do-not-claim list. Direct matches quote real resume lines; adjacent matches name the sibling capability without implying exact tool use; gaps are never promoted. The optional prompt is runtime input, never hardcoded. Call again with `draft` to verify a cross-section against the same sources: exact quotes, requirement coverage, status honesty, unresolved placeholders and prompt claims. Pass the output to `write-cover-letter` as `crossSection`.",
+  "author": "local",
+  "license": "MIT",
+  "entrypoint": {
+    "file": "handler.js",
+    "params": {
+      "resume": {
+        "description": "Full resume/CV text (plain text). The candidate context and the only source of resume evidence quotes.",
+        "type": "string"
+      },
+      "jobDescription": {
+        "description": "Full job description text, raw or from extract-job-description. The role context: requirements, priorities, employment type, work mode, location and seniority.",
+        "type": "string"
+      },
+      "prompt": {
+        "description": "Optional. Client-supplied letter prompt/template. Used to parse the output contract (word range, salutation, headings, sign-off, placeholders) and audit static candidate claims against the resume. Never hardcoded.",
+        "type": "string"
+      },
+      "clarifications": {
+        "description": "Optional. Candidate-supplied facts (location, work mode, contact details, gap plans) used to resolve placeholders and support prompt claims.",
+        "type": "string"
+      },
+      "draft": {
+        "description": "Optional. A completed cross-section to review. When present, runs deterministic checks instead of generation: exact resume quotes, requirement coverage, status honesty, prompt claims and unresolved placeholders.",
+        "type": "string"
+      }
+    }
+  },
+  "setup_args": {},
+  "examples": [
+    {
+      "prompt": "@agent use cross-section-resume-jd to map my resume against this job description. Resume: <paste resume>. Job description: <paste JD>.",
+      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\"}"
+    },
+    {
+      "prompt": "@agent use cross-section-resume-jd to cross-section my resume and this JD against the client prompt. Resume: <paste resume>. Job description: <paste JD>. Prompt: <paste client prompt/template>.",
+      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"prompt\": \"<paste client prompt/template>\"}"
+    },
+    {
+      "prompt": "@agent use cross-section-resume-jd to review this cross-section against my resume, JD and prompt. Draft: <paste cross-section>. Resume: <paste resume>. Job description: <paste JD>. Prompt: <paste client prompt/template>.",
+      "call": "{\"draft\": \"<paste cross-section>\", \"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"prompt\": \"<paste client prompt/template>\"}"
+    }
+  ],
+  "imported": true
+}

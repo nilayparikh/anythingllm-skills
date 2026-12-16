@@ -3,6 +3,100 @@
 All notable changes to these skills are recorded here. Versions are per skill
 because AnythingLLM installs each skill folder independently.
 
+## `cross-section-resume-jd` 1.0.0 · `write-cover-letter` 5.0.0 — 2026-12-16
+
+### Added — `cross-section-resume-jd`
+
+- New self-contained skill that cross-sections candidate context (resume) with
+  role context (job description) and an optional client prompt.
+- Deterministic requirement matrix mapping each JD requirement to exact resume
+  quotes with `DIRECT` / `ADJACENT` / `GAP` / `UNVERIFIED` statuses and a
+  bridge instruction for the letter.
+- Comma- or `and`-separated requirement lists split into individual rows when
+  both sides are recognised skills; mixed rows remain `ADJACENT` with direct,
+  adjacent and missing parts named. Gap terms and only-adjacent tools both go on
+  the do-not-claim list.
+- JD priority / responsibility cross-section for role-understanding paragraphs.
+- Runtime client-prompt contract parsing: word range, salutation alternatives,
+  sign-off, headings in order, candidate name and contact footer resolved from
+  the resume. Nothing about a prompt is hardcoded.
+- Placeholder resolution: every `[...]` block classified as `RESOLVED`,
+  `INSTRUCTION`, `OPTIONAL MISSING` or `NEEDS CLARIFICATION`; unresolved values
+  are never guessed.
+- Prompt claims audit: verifiable first-person prompt sentences checked against
+  resume/clarification keywords and marked `SUPPORTED` or `NOT EVIDENCED`.
+- Review mode (`draft` + same sources): exact quote fidelity, requirement
+  coverage, status honesty (no GAP → DIRECT upgrades), required sections,
+  prompt sections, unresolved placeholders, claims audit and contract carry-over.
+
+### Added — `write-cover-letter` 5.0.0
+
+- New `prompt` parameter for runtime client instructions/templates and new
+  `crossSection` parameter for handoff from `cross-section-resume-jd`.
+- Client-prompt mode: the client prompt controls format, structure, tone,
+  salutation, headings, template blocks, contact footer and word range; the
+  resume, JD and clarifications control every fact. Default rules (420-560
+  words, `Dear Hiring Team,` only, five fixed moves, mandatory gap section) do
+  not apply in this mode and the clarification gate is bypassed.
+- Prompt-specific brief includes the verbatim prompt envelope, parsed prompt
+  contract, precedence rules, an explicit visible Resume × JD cross-section
+  (computed internally when `crossSection` is omitted), placeholder resolution,
+  unsupported-claim instructions, hard rules, self-check and a prompt-mode DOCX
+  spec (skipped when the prompt explicitly asks for plain text/email/JSON).
+- Prompt-specific review (`draft` + `prompt`): prompt word range, resolved
+  salutation, sign-off, signature, required headings in order, no residual
+  `[...]` placeholders, resolved contact footer, no invented contact details,
+  unsupported prompt claim misuse (five-word shingles), cross-section alignment,
+  gap/adjacent honesty, tool grounding (no tool or acronym absent from resume,
+  JD and clarifications), clichés, company-directed speculation, apologetic
+  language, zero-fabrication numbers, structure and readability.
+- Source-level regression tests assert no client prompt text, candidate name,
+  location, heading or sample word range is hardcoded in either handler; a
+  second, different prompt produces a different contract with no leakage.
+
+### Changed — repository
+
+- Root README, skill READMEs, `package.json` check script, `SECURITY.md` and
+  tests updated for five skills. Test fixtures remain synthetic.
+
+## `write-cover-letter` 4.0.0 — 2026-12-14
+
+### Added
+
+- Clarification gate before drafting: a generation call without `clarifications`
+  now returns `COVER LETTER SKILL - CLARIFICATION NEEDED` with numbered
+  questions for the user instead of a brief. Questions cover gaps
+  (`[GAP]`/`[UNVERIFIED]` from the assessment, or a lightweight JD-vs-resume
+  scan when no assessment is supplied), partial matches, the concrete plan to
+  close each gap, missing company/role/sign-off name, and — when no gap is
+  detected — the thinnest area and plan.
+- New `clarifications` parameter. Its answers are authoritative
+  candidate-supplied facts in the brief, are listed under a dedicated
+  `CLARIFICATIONS` envelope, and are accepted by the zero-fabrication review
+  check alongside resume numbers.
+- Explicit "no plan" handling: when the clarifications say there is no current
+  plan, review accepts a gap named without a plan instead of forcing an
+  invented one.
+- `assess-job-fit`-style term taxonomy and JD requirement scan in the handler
+  for deterministic gap/partial questions without an assessment.
+
+### Changed
+
+- The letter now starts directly with `Dear Hiring Team,`. The contact block,
+  two-line address block, headline, date and named/function salutations are
+  removed from the brief, the DOCX spec and the review; the opening check fails
+  any header before the salutation and any salutation other than
+  `Dear Hiring Team,`.
+- Gap plans are never invented. The brief uses only the plan supplied in
+  `clarifications`; unanswered questions are not filled in with guesses.
+- Sign-off uses `candidateName`, the `CANDIDATE_NAME` setup fallback or the
+  name supplied in clarifications; if none is available it is asked as a
+  clarification question.
+- Removed the now-unused `candidateEmail`, `candidatePhone`, `linkedinUrl` and
+  `githubUrl` parameters and their setup args. Parameter count is now 6.
+- `plugin.json`, `README.md` and tests updated for the clarification flow and
+  the new opening/sign-off format.
+
 ## Initial public check-in — 2026-12-14
 
 ### Added

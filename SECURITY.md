@@ -9,9 +9,10 @@ into the installed skill folder.
 | Skill | Supported |
 |---|---|
 | assess-job-fit | 1.2.x |
+| cross-section-resume-jd | 1.0.x |
 | edit-british-english | 1.3.x |
 | extract-job-description | 1.2.x |
-| write-cover-letter | 3.2.x |
+| write-cover-letter | 5.0.x |
 
 ## Reporting a vulnerability
 
@@ -38,10 +39,12 @@ before public disclosure.
 - The guard is hostname-based. A public hostname that resolves to a private IP
   (DNS rebinding) is a residual risk. Run the skill in an environment with
   network egress filtering when that matters.
-- Pasted page text, resumes, JDs, drafts and assessment text are untrusted
-  input. Delimiter lines are neutralised and review output is bounded, but no
-  prompt-injection defence is absolute; keep the agent's tool permissions
-  scoped.
+- Pasted page text, resumes, JDs, client prompts, drafts and assessment text
+  are untrusted input. Delimiter lines (`RESUME`, `JOB DESCRIPTION`, `PROMPT`,
+  `CROSS-SECTION`, `ASSESSMENT`, `CLARIFICATIONS`, `DRAFT`) are neutralised and
+  review output is bounded, but no prompt-injection defence is absolute; keep
+  the agent's tool permissions scoped. A client prompt controls format, not
+  facts: claims not supported by the resume or clarifications are flagged.
 - The skills do not collect telemetry, write files or send resume/JD content
   anywhere except the job-page fetch. AnythingLLM itself may log agent activity
   according to your settings.

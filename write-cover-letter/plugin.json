@@ -4,47 +4,43 @@
   "hubId": "write-cover-letter",
   "name": "Write Cover Letter",
   "schema": "skill-1.0.0",
-  "version": "3.2.0",
-  "description": "Writes and reviews a 420-560 word cover letter from a resume, job description and optional fit assessment. Delivers the finished letter as a real .docx through AnythingLLM's built-in Document Generation tool (create-docx-file), not as a markdown block, and includes a manual Google Sans spec for hand-built files. Opens by explaining that a 20+ year CV is deliberately selective and focuses on the experience that maps to the role's scope; paraphrases what the job is asking in the candidate's own words; then separates direct matches from partial matches (toolset differs, principle transfers) and names the gaps with a concrete plan to close them. No To:/Re: memo labels: the contact block is followed by a two-line plain address block and a universal salutation. Bans company-directed promises, apologetic gap language and fabricated numbers, but allows an honest personal development plan in the gap section. Matches the resume's English variety and does not run a separate language pass unless you ask for one. Call again with `draft` for deterministic checks: career framing, role understanding, direct/partial/gap coverage, gap plan, word count, bullets, salutation, address lines, sign-off, contact block and numbers not in the resume.",
+  "version": "5.0.0",
+  "description": "Writes and reviews a cover letter from a resume, job description and optional fit assessment, in two modes. Default mode: asks targeted clarification questions before drafting, then produces a 420-560 word letter starting directly with `Dear Hiring Team,` and ending with the candidate's name; gaps use only candidate-confirmed plans and every number traces to the resume or clarifications. Client-prompt mode: when `prompt` is supplied, the client prompt controls format, structure, tone, salutation, headings, contact footer and word range while the resume, JD and clarifications control every fact. It parses the prompt contract, builds an explicit Resume × JD cross-section (direct / adjacent / gap with exact resume quotes), resolves placeholders, audits prompt claims, and delivers the finished letter as a real .docx through AnythingLLM's built-in Document Generation tool (create-docx-file) unless the prompt asks for plain text. Call again with `draft` for deterministic review: default checks or prompt-specific word range, headings, placeholders, contact footer, cross-section alignment, gap honesty, claims audit and zero fabrication.",
   "author": "local",
   "license": "MIT",
   "entrypoint": {
     "file": "handler.js",
     "params": {
       "resume": {
-        "description": "Full resume/CV text (plain text). The only source of facts; also used by review mode to catch fabricated numbers.",
+        "description": "Full resume/CV text (plain text). The primary source of facts; also used by review mode to catch fabricated numbers.",
         "type": "string"
       },
       "jobDescription": {
         "description": "Full job description text. Required for generation; optional when reviewing a draft.",
         "type": "string"
       },
+      "prompt": {
+        "description": "Optional. Client-supplied letter instructions/template (word range, salutation, headings, placeholders, tone, contact footer). When present the skill runs client-prompt mode: the prompt controls format and structure, never facts; the skill returns a prompt-specific brief with a Resume × JD cross-section. The default 420-560 word template and clarification gate do not apply.",
+        "type": "string"
+      },
+      "crossSection": {
+        "description": "Optional. Output of cross-section-resume-jd. In client-prompt mode it is embedded as the authoritative evidence map; if omitted the cross-section is computed from the resume, jobDescription and prompt.",
+        "type": "string"
+      },
       "draft": {
-        "description": "Optional. An existing cover letter to review. When present, the skill runs deterministic review instead of generation.",
+        "description": "Optional. An existing cover letter to review. When present, the skill runs deterministic review instead of generation; with `prompt` supplied it checks the prompt contract and cross-section alignment.",
         "type": "string"
       },
       "assessment": {
-        "description": "Optional. The completed assess-job-fit output. When supplied, its MET/PARTIAL/GAP requirement map is treated as authoritative and the letter is checked for alignment.",
+        "description": "Optional. The completed assess-job-fit output. In default mode its MET/PARTIAL/GAP map drives clarification questions and review; in client-prompt mode it is optional context for the cross-section.",
+        "type": "string"
+      },
+      "clarifications": {
+        "description": "Optional. The user's answers to clarification questions, or candidate-supplied facts (location, work mode, gap plans, contact details) in client-prompt mode. In default mode its absence returns CLARIFICATION NEEDED; when present the answers are authoritative candidate-supplied facts for the letter. Write \"no plan\" to confirm there is no current plan for a gap.",
         "type": "string"
       },
       "candidateName": {
-        "description": "Optional. Full name for the contact block and signature. Falls back to CANDIDATE_NAME.",
-        "type": "string"
-      },
-      "candidateEmail": {
-        "description": "Optional. Email for the contact block. Falls back to CANDIDATE_EMAIL.",
-        "type": "string"
-      },
-      "candidatePhone": {
-        "description": "Optional. Mobile number for the contact block. Falls back to CANDIDATE_PHONE.",
-        "type": "string"
-      },
-      "linkedinUrl": {
-        "description": "Optional. LinkedIn profile URL or handle; normalized to linkedin.com/in/<id>. Falls back to LINKEDIN_URL.",
-        "type": "string"
-      },
-      "githubUrl": {
-        "description": "Optional. GitHub profile URL or handle; normalized to github.com/<user>. Falls back to GITHUB_URL.",
+        "description": "Optional. Full name used for the sign-off, DOCX file name and author metadata. Falls back to the name found in the client prompt/resume, then CANDIDATE_NAME; in default mode, if still missing it is asked as a clarification question.",
         "type": "string"
       }
     }
@@ -56,54 +52,22 @@
       "input": {
         "type": "text",
         "placeholder": "Jane Smith",
-        "hint": "Default name used in the contact block and signature."
-      }
-    },
-    "CANDIDATE_EMAIL": {
-      "type": "string",
-      "required": false,
-      "input": {
-        "type": "text",
-        "placeholder": "jane@example.com",
-        "hint": "Default email used in the contact block."
-      }
-    },
-    "CANDIDATE_PHONE": {
-      "type": "string",
-      "required": false,
-      "input": {
-        "type": "text",
-        "placeholder": "+1 555 010 0000",
-        "hint": "Default mobile number used in the contact block."
-      }
-    },
-    "LINKEDIN_URL": {
-      "type": "string",
-      "required": false,
-      "input": {
-        "type": "text",
-        "placeholder": "linkedin.com/in/janesmith",
-        "hint": "Default LinkedIn profile used in the contact block."
-      }
-    },
-    "GITHUB_URL": {
-      "type": "string",
-      "required": false,
-      "input": {
-        "type": "text",
-        "placeholder": "github.com/janedoe",
-        "hint": "Default GitHub profile used in the contact block."
+        "hint": "Default full name used in the sign-off and DOCX file name when no prompt/resume name is available."
       }
     }
   },
   "examples": [
     {
       "prompt": "@agent use write-cover-letter to write a cover letter for the Senior Platform Architect role. Resume: <paste resume>. Job description: <paste JD>. Fit assessment: <paste assess-job-fit output>.",
-      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"assessment\": \"<paste assessment>\", \"candidateName\": \"Jane Smith\", \"candidateEmail\": \"jane@example.com\", \"candidatePhone\": \"+1 555 010 0000\", \"linkedinUrl\": \"linkedin.com/in/janesmith\", \"githubUrl\": \"github.com/janedoe\"}"
+      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"assessment\": \"<paste assessment>\", \"candidateName\": \"Jane Smith\"}"
     },
     {
-      "prompt": "@agent use write-cover-letter to write a cover letter without a named hiring manager. Resume: <paste resume>. Job description: <paste JD>.",
-      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\"}"
+      "prompt": "@agent use write-cover-letter again with the same resume, JD, assessment and my answers to the clarification questions. Clarifications: <paste answers>.",
+      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"assessment\": \"<paste assessment>\", \"clarifications\": \"<paste answers>\", \"candidateName\": \"Jane Smith\"}"
+    },
+    {
+      "prompt": "@agent use write-cover-letter with this client prompt and my resume/JD. Resume: <paste resume>. Job description: <paste JD>. Prompt: <paste client prompt/template>.",
+      "call": "{\"resume\": \"<paste resume>\", \"jobDescription\": \"<paste JD>\", \"prompt\": \"<paste client prompt/template>\"}"
     },
     {
       "prompt": "@agent use write-cover-letter to review this draft against the resume, job description and fit assessment. Draft: <paste cover letter>. Resume: <paste resume>. Job description: <paste JD>. Fit assessment: <paste assessment>.",

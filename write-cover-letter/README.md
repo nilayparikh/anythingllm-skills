@@ -1,19 +1,24 @@
 # Write Cover Letter — AnythingLLM Agent Skill
 
-Writes and reviews a one-page, **420–560 word** cover letter from a resume, job
-description and optional `assess-job-fit` output.
+Writes and reviews a cover letter from a resume, job description and optional
+`assess-job-fit` output in **two modes**:
 
-Designed for a long career: a 20+ year CV carries more history than any one role
-needs. The letter says so first, then gives a **selective account of the
-experience that maps to this role's scope** — not a second CV.
+| Mode | When | Controls format |
+|---|---|---|
+| **Default** | no `prompt` | Built-in 420–560 word letter starting with `Dear Hiring Team,`; clarification gate first |
+| **Client prompt** | `prompt` supplied | The runtime client prompt controls length, salutation, headings, template blocks, sign-off, contact footer and tone; the resume + JD control every fact |
+
+The prompt is runtime input. No client prompt, template, candidate name or target
+role is hardcoded in the handler.
 
 ## Output — a real .docx, not markdown
 
 The default deliverable is a Word document. The agent drafts the letter
 silently, self-checks it, then calls AnythingLLM's `create-docx-file` document
 tool. The chat reply is only the file name and download confirmation — the full
-letter is not pasted as a markdown block. Plain text is returned only when you
-explicitly ask for an email body.
+letter is not pasted as a markdown block. Plain text is returned when the user
+or the client prompt explicitly asks for an email body, plain text, JSON or
+markdown.
 
 Enable **Document Generation** in **Settings → Agent Skills** before generating;
 it requires AnythingLLM v1.12.0 or newer. AnythingLLM may ask you to approve
@@ -21,303 +26,243 @@ the `create-docx-file` call — approve it to generate the download card. If the
 tool is unavailable, the skill tells you to enable it instead of dumping
 markdown. A manual Google Sans specification is included for hand-built files.
 
-The letter has five moves, in this order:
+---
 
-1. **Career frame** — why a long CV is being presented selectively.
+## Mode 1 — Client prompt mode (`prompt` supplied)
+
+Pass the client's prompt/template as `prompt`:
+
+```json
+{
+  "resume": "<full resume>",
+  "jobDescription": "<full JD>",
+  "prompt": "<client prompt / template>",
+  "crossSection": "<optional cross-section-resume-jd output>",
+  "clarifications": "<optional candidate facts>"
+}
+```
+
+The skill returns a **client-prompt brief** immediately (no clarification gate)
+that contains:
+
+1. **The client prompt verbatim** inside a `PROMPT START` / `PROMPT END`
+   envelope, marked authoritative for format, structure, tone, length and
+   template — never for facts.
+2. **A parsed prompt contract**:
+   - word range, e.g. `target ~260–340 words` → `260-340 words`;
+   - salutation, resolving bracket alternatives such as
+     `[Hiring Manager Name / Engineering Leadership Team]` to
+     `Dear Engineering Leadership Team,` (and falling back to
+     `Dear Hiring Team,` if only a name placeholder exists);
+   - sign-off line, e.g. `Kind regards,`;
+   - required headings from `**...**` or `### ...` lines, in order;
+   - candidate name from the prompt, resume or `candidateName`;
+   - contact footer values resolved from the resume (phone, email, portfolio,
+     GitHub); missing optional fields are omitted, never invented;
+   - unresolved placeholders listed explicitly instead of guessed.
+3. **Precedence & grounding rules**: the built-in default rules (420–560 words,
+   `Dear Hiring Team,` only, five fixed moves, mandatory gap section) do **not**
+   apply in client-prompt mode.
+4. **An explicit Resume × JD cross-section** (see below).
+5. **Prompt placeholder resolution** and **prompt claims audit**:
+   - `[...]` blocks are classified as `RESOLVED` (value + source),
+     `INSTRUCTION` (writer composes from the cross-section),
+     `OPTIONAL MISSING` (omit) or `NEEDS CLARIFICATION`;
+   - bracket-free first-person sentences in the prompt that make verifiable
+     claims (years, work type, tools, delivery verbs, numbers) are audited
+     against resume/clarification keywords and marked `SUPPORTED` or
+     `NOT EVIDENCED`; unsupported claims must not be repeated as fact.
+6. **Hard rules, final self-check and a prompt-mode DOCX spec** (or a plain-text
+   contract when the prompt asks for one).
+
+### The Resume × JD cross-section
+
+Every client-prompt brief includes a deterministic mapping of **role context**
+(JD) against **candidate context** (resume), with exact evidence quotes:
+
+```text
+RESUME × JD CROSS-SECTION — <Role> at <Company>
+Coverage: N direct | N adjacent | N gap | N unverified
+
+# Context Snapshot
+# Client Prompt Contract
+# Requirement Cross-Section (JD requirement × resume evidence)
+| # | JD requirement (role context) | Resume evidence (candidate context) | Status | How to use in the letter |
+# JD Priorities × Resume Evidence
+# Prompt Placeholder Resolution
+# Prompt Claims Audit
+# Do-Not-Claim List
+# Strongest Evidence to Lead With
+```
+
+| Status | Meaning | How the letter must use it |
+|---|---|---|
+| `DIRECT` | Exact capability appears in the resume | Use the exact scope/metric |
+| `ADJACENT` | Only a sibling capability is evidenced | Lead with the direct part; name the tool/scope difference; never imply exact use |
+| `GAP` | No resume evidence | Do not claim; omit or use only a clarified plan |
+| `UNVERIFIED` | Eligibility, language or soft claim not provable from the resume | Confirm before claiming |
+
+Comma- or `and`-separated requirement lists are split into individual rows when
+both sides are recognised skills (`Terraform and FinOps` becomes two rows). If a
+requirement still mixes direct, adjacent and missing terms, the row is
+`ADJACENT` and the bridge names each part. Every gap term and every
+only-adjacent tool goes on the do-not-claim list.
+
+The brief may also carry the output of `cross-section-resume-jd` as
+`crossSection`; when omitted, the same cross-section is computed internally.
+
+### Prompt-mode review (`draft` + `prompt`)
+
+Call the skill again with `prompt` and `draft` to review a finished letter. The
+review uses the prompt's contract, not the default template:
+
+| Check | What it verifies |
+|---|---|
+| Word count | inside the prompt's word range (e.g. 260–340), not 420–560 |
+| Opening & salutation | first non-empty line equals the resolved salutation; no unrequested header |
+| Sign-off | matches the prompt's sign-off |
+| Signature | matches the candidate name |
+| Prompt headings | every parsed heading appears verbatim, in order |
+| No placeholder brackets | no `[...]` placeholders remain |
+| Contact footer | resolved contact details present; no invented phone/email/URL |
+| Prompt claims | no `NOT EVIDENCED` prompt claim is repeated as fact |
+| Cross-section alignment | at least one DIRECT evidence term from the cross-section is reflected |
+| Gap honesty | no GAP or adjacent-only term is claimed as direct experience |
+| Tool grounding | every named tool/technology and uppercase acronym appears in the resume, JD or clarifications (common abbreviations excepted) |
+| Clichés / hype | none |
+| Company-directed speculation | none |
+| Apologetic language | none |
+| Zero-fabrication (numbers) | every number traces to resume, clarifications or resolved contact details |
+| Structure / readability | complete body blocks; average sentence length ≤ 28 words (warning) |
+
+`NOT EVIDENCED` claims are detected with five-word shingles; copied claims fail.
+
+---
+
+## Mode 2 — Default mode (no `prompt`)
+
+Writes and reviews a one-page, **420–560 word** cover letter from a resume, job
+description and optional `assess-job-fit` output.
+
+It does not guess. Wherever the resume, job description or fit assessment leave
+a gap — missing evidence for a requirement, a partial match, the plan to close a
+gap, or a missing company, role or sign-off name — the skill asks the user
+targeted clarification questions first. Only after the answers are supplied does
+it build the letter.
+
+The finished letter starts **directly with `Dear Hiring Team,`**. There is no
+name, contact block, address block, headline or date header. It ends with
+`Sincerely,` and the candidate's full name.
+
+### Clarification gate — no guesswork
+
+The first generation call (no `clarifications`) returns
+`COVER LETTER SKILL - CLARIFICATION NEEDED` with numbered questions instead of a
+brief or a letter. The agent must put those questions to the user, wait for the
+answers, and call the skill again with the same inputs plus `clarifications`.
+
+Questions are generated for:
+
+- **Gaps** — requirements with no resume evidence, from the supplied assessment
+  (`[GAP]` / `[UNVERIFIED]`) or a lightweight JD-vs-resume scan.
+- **Partial matches** — adjacent evidence only; asks whether the missing part
+  was used directly and what plan applies.
+- **Missing details** — company name, exact role title or sign-off name.
+- **Thinnest area and plan** — when no gap is detected, so the gap section is
+  never invented.
+
+Every gap/partial question tells the user to write **"no plan"** if they have no
+current plan. A placeholder answer such as `<paste answers here>` is rejected
+with `CLARIFICATION NEEDED` again. Answers in `clarifications` are authoritative
+candidate-supplied facts, and numbers in them are allowed by the
+zero-fabrication check.
+
+### The five moves
+
+1. **Career frame** — why a 15+ year CV is presented selectively.
 2. **Role understanding** — what the job is asking, in the candidate's own words.
-3. **Direct matches** — requirements with clear resume proof.
-4. **Partial matches** — the toolset differs, but the principle transfers.
-5. **Gaps and plan** — where the evidence is thinnest, and the concrete plan to
-   close it.
+3. **Direct matches** — 3–4 bold bullets with proven resume evidence.
+4. **Partial matches** — 1–3 bold bullets: the toolset differs, the principle transfers.
+5. **Gaps and plan** — the thinnest area, plus only the plan the candidate
+   confirmed in clarifications (or the gap named plainly for "no plan").
 
-The two hard rules that remain:
+Two hard rules:
 
-- **Zero fabrication** — every number in the letter must exist in the resume.
+- **Zero fabrication** — every number and fact must exist in the resume or the
+  candidate's clarifications. No gap plan is invented.
 - **Zero company-directed speculation** — no "I would bring…", no
-  first-30/60/90-day promises, no invented claims about the company's problems,
-  projects or strategy.
+  first-30/60/90-day promises, no invented company problems, projects or
+  strategy.
 
-An honest personal development plan is allowed in the gap section. An apology is
-not.
+### Default opening and sign-off — no letterhead
 
-## The five moves
-
-### 1. Career frame (first paragraph)
-
-When the resume shows 15+ years, the opening must explain the selection:
-
-> My CV spans 21 years and carries more history than any one role needs; this
-> letter is deliberately selective, focusing on the platform, delivery and cost
-> work that maps most directly to your scope.
-
-Make it a strength. Do not use `bloated`, `bloat`, `too long` or
-`overqualified`. If the resume shows fewer than 15 years, this frame is optional
-and a normal opening is used.
-
-### 2. Role understanding (second paragraph)
-
-Say what the role is asking for in your own words: the mandate, the scope and
-what success looks like. Do not copy JD sentences. Do not invent company
-problems, projects or strategy.
-
-> As I read it, this role is asking for someone to own platform strategy and the
-> observability roadmap for a multi-tenant estate, while keeping delivery safe
-> and infrastructure spend under control.
-
-### 3. Direct matches
-
-Three or four bold bullets: `- **JD requirement:** proven resume fact with a
-metric or named scope`. Only facts that are actually in the resume.
-
-### 4. Partial matches
-
-One to three bold bullets. Name the requirement, the adjacent tool or
-experience, and the shared principle:
-
-> **Terraform and FinOps:** FinOps is direct evidence — the 38% infrastructure
-> reduction was a cost programme. Terraform is the tool difference: my cloud
-> platform work has been on Azure and AKS rather than Terraform, so the
-> declarative, reviewable change model is familiar but the tool itself is not.
-
-Do not imply the exact tool was used. Do not hide the difference behind a vague
-"equivalent".
-
-### 5. Gaps and plan
-
-One or two bold bullets, or a short paragraph. Name the requirement where direct
-evidence is thinnest — even if it is a nice-to-have — then give a concrete
-current plan:
-
-> **Terraform at production depth:** this is the thinnest part of my toolset. I
-> am currently completing the HashiCorp Terraform Associate certification and
-> rebuilding a lab platform in Terraform, with the same declarative, reviewable
-> approach I use for platform change, so I can close the gap rather than
-> describe it.
-
-The gap section is mandatory. `No gaps`, `All requirements met` and `100% match`
-fail review. If the thinnest area is a nice-to-have, say so and give the plan.
-
-## Header — contact block, two-line address, salutation
-
-The letter opens with the same three-line contact block used by the CV skill,
-then a two-line plain address block, then the salutation:
-
-```
-Jane Smith
-jane@example.com | +1 555 010 0000
-linkedin.com/in/janesmith | github.com/janedoe
-
-Hiring Team, Globex
-Senior Platform Architect — Remote, UK
-
+```text
 Dear Hiring Team,
+
+...
+
+Sincerely,
+Jane Smith
 ```
 
-Address rules:
+No candidate name, contact block, address block, headline, date or
+`To:`/`Re:`/`Subject:`/`Attn:` line before the salutation. The only place the
+candidate's name appears is the sign-off (and DOCX file name/author metadata).
 
-- **Line 1 — recipient and company.** If the JD names a function:
-  `the CTO and hiring team, Clearer.io`. Otherwise `Hiring Team, <Company>`.
-  If the company is not named: `Hiring Team`.
-- **Line 2 — role and location.** The exact role title from the JD, plus
-  ` — <location>` only when the JD states it.
-- Always two separate lines. There is no `To:` / `Re:` / `Subject:` / `Attn:`
-  label, and the two lines are never merged.
-- The opening sentence also names the role and company.
+### Default review (`draft` without `prompt`)
 
-Salutation rules:
+Checks word count (420–560), clichés, career framing, role understanding,
+direct/partial/gap coverage, gap plan, bullet count, apologetic language, gap
+phrasing, company-directed speculation, assessment alignment, opening,
+salutation (`Dear Hiring Team,`), sign-off, structure, zero-fabrication numbers
+and readability. Returns `COVER LETTER REVIEW — APPROVED` or
+`CHANGES NEEDED (n)` with an ordered fix list.
 
-- Default: `Dear Hiring Team,`.
-- If the JD names a function: `Dear CTO and hiring team,` or
-  `Dear Head of Engineering and hiring team,`.
-- If the JD names the hiring manager: their name. Never invent one.
-- Never use "To whom it may concern", "Dear Sir/Madam", "Dear Sir or Madam", or
-  an invented name.
+---
 
-The contact block is fixed at three lines:
-
-| Line | Values |
-|---|---|
-| 1 | Name |
-| 2 | Email \| Mobile |
-| 3 | LinkedIn \| GitHub |
-
-Missing values are omitted, never invented. URLs are normalized
-(`https://www.linkedin.com/in/jane/` → `linkedin.com/in/jane`). The lines are
-never merged, and no blog, portfolio or extra URL is added.
-
-## Requirement map and the fit-assessment handoff
-
-Before writing, the skill maps every JD requirement into three silent groups:
-
-- **MATCH** — direct resume evidence. Goes in the direct-match bullets.
-- **PARTIAL** — no direct tool match, but a credible adjacent tool, discipline or
-  scope exists. Goes in the partial-match bullets, with the difference named.
-- **GAP** — no evidence. Goes in the gap section, with a concrete plan.
-
-If a combined requirement contains one proven part and one missing tool — for
-example FinOps proven, Terraform missing — split it: use the proven part as a
-partial match and name the missing tool as the gap.
-
-Pass the completed `assess-job-fit` output as `assessment` and its statuses are
-treated as authoritative:
-
-- `MET` → direct match;
-- `PARTIAL` → partial match;
-- `GAP` / `UNVERIFIED` → gap, unless the resume contains direct evidence the
-  assessment missed.
-
-Review mode compares the letter with the assessment and warns when a material
-partial match or gap is not reflected. The final letter and the fit assessment
-should tell the same story.
-
-## Language variety — opt-in EN-GB
-
-The letter matches the resume's English variety. If the resume is mixed or
-neutral, it uses US English. The skill never converts to British English on its
-own and never calls `edit-british-english`.
-
-For a UK application, run the opt-in pass **last**, after the letter is final:
-
-```
-@agent use edit-british-english (documentType: "cover-letter") on this letter.
-<paste the final letter>
-```
-
-`edit-british-english` changes spelling, vocabulary, dates and sign-off only; it
-leaves the letter's facts, numbers and structure unchanged.
-
-## Two modes
-
-### Generate (no `draft`)
-
-1. Validates resume + JD (placeholders → `COVER LETTER SKILL - INPUT NEEDED`).
-2. Builds the contact block, the two-line address block and the salutation.
-3. Maps requirements to MATCH / PARTIAL / GAP, using the assessment when supplied.
-4. Lists the resume numbers that may be cited — the only numbers permitted.
-5. Returns a brief: the five moves, word budgets, coverage rules, guardrails
-   and the DOCX output contract.
-6. The agent LLM writes the letter, self-checks it, then calls
-   `create-docx-file` and returns only the file name and download confirmation.
-   It may call the skill again with `draft` to validate the text first.
-
-### Review (`draft` present)
-
-| Check | What it proves |
-|---|---|
-| Word count | inside 420–560 |
-| Clichés | no `keen interest`, `passionate`, `self-starter`, `great fit`… |
-| Career framing | a 15+ year resume opens with the selective-account frame |
-| Role understanding | the opening paraphrases what the role is asking |
-| Direct matches | at least 3 bold direct-match bullets before the partial/gap sections |
-| Partial matches | at least one adjacent/transferable match, or an explicit "none" |
-| Gaps and plan | a gap is named and paired with a concrete current plan |
-| Match bullets | 4–9 bold bullets across direct, partial and gap groups |
-| Apologetic language | no "although I haven't…", "fast learner", "willing to learn", "give me a chance" |
-| Gap phrasing | "closest equivalent" / "not a direct match" is a warning, not a failure |
-| Company-directed speculation | no future promises, 30-60-90 plans, invented company problems or advice |
-| Assessment alignment | material `PARTIAL` and `GAP` requirements from the assessment are reflected; unaddressed when an assessment is supplied is a `FAIL` |
-| Salutation | present, and not "To whom it may concern" / "Dear Sir/Madam" |
-| Sign-off | a standard closing plus the correct full name |
-| Structure | 3–8 prose paragraphs around the bullets |
-| No To/Re header | no memo-style `To:` / `Re:` / `Subject:` / `Attn:` label |
-| Address lines | exactly two plain lines (recipient/company, role/location), no merge and no placeholder recipient |
-| Contact block | supplied values on the correct three lines, no merged line or extra URL |
-| Zero fabrication | every number, unit and currency traces to the resume; review without a resume fails |
-| Readability | average ≤26 words per sentence across prose (warning only) |
-
-Returns `COVER LETTER REVIEW — APPROVED` or
-`COVER LETTER REVIEW — CHANGES NEEDED (n)` plus an ordered fix list and the
-draft. Warnings do not block approval; a missing resume is a `FAIL`, not a
-warning, because the zero-fabrication check cannot run. Phone numbers and
-profile links are stripped before number comparison, so they never produce
-false fabrication flags.
-
-## Typical flow
-
-```
-extract-job-description → assess-job-fit → write-cover-letter → edit-british-english
-```
-
-1. **Extract** the attached job page (or paste its visible text as `pageText`) and
-   keep only the block between `--- JD START ---` and `--- JD END ---`.
-2. **Assess** the clean JD against the resume. Keep the assessment output.
-3. **Write** the cover letter with the resume, the clean JD and the assessment.
-   The agent creates `Firstname-Lastname-Cover-Letter-<Company>.docx` through
-   Document Generation. Review the letter text with `draft` until approved.
-4. **Edit British English** only if you want EN-GB, as the final pass.
-
-If you polish the CV separately, keep it and the letter in the same English
-variety before the final language pass.
-
-## Parameters (9)
+## Parameters (8)
 
 | Param | Required | Description |
 |---|---|---|
-| `resume` | yes (generate) | Full resume/CV text — the only fact source; also used by review. |
+| `resume` | yes (generate) | Full resume/CV text — primary fact source; also used by review. |
 | `jobDescription` | yes (generate) | Full JD text. Optional when reviewing. |
+| `prompt` | no | Client-supplied letter prompt/template. Present → client-prompt mode. Also accepts `clientPrompt`, `userPrompt`, `customPrompt`, `instructions`, `template` or `letterPrompt` as handler aliases. |
+| `crossSection` | no | Output of `cross-section-resume-jd`; embedded as the authoritative evidence map in client-prompt mode. |
 | `draft` | no | Existing letter → review mode instead of generation. |
-| `assessment` | no | Completed `assess-job-fit` output. Its MATCH/PARTIAL/GAP map is authoritative and checked for alignment. |
-| `candidateName` | no | Contact block + signature; falls back to `CANDIDATE_NAME`. |
-| `candidateEmail` | no | Contact block; falls back to `CANDIDATE_EMAIL`. |
-| `candidatePhone` | no | Contact block; falls back to `CANDIDATE_PHONE`. |
-| `linkedinUrl` | no | Normalized to `linkedin.com/in/<id>`; falls back to `LINKEDIN_URL`. |
-| `githubUrl` | no | Normalized to `github.com/<user>`; falls back to `GITHUB_URL`. |
+| `assessment` | no | Completed `assess-job-fit` output. Drives default-mode clarification questions and review; optional context in prompt mode. |
+| `clarifications` | no | Answers to clarification questions (default mode) or candidate-supplied facts (prompt mode: location, work mode, gap plans, contacts). |
+| `candidateName` | no | Full name for sign-off, DOCX file name and author metadata. Client-prompt mode falls back to the prompt/resume name, then `CANDIDATE_NAME`. |
 
-Length, header shape, the five-move structure and the gap-plan rule are fixed, so
-there is nothing to tune per application.
+Setup argument: `CANDIDATE_NAME` (used as a fallback in prompt mode and as the
+saved default in default mode).
 
-## DOCX output — built-in tool first, manual Google Sans second
+## Language variety — opt-in EN-GB
 
-The default path uses AnythingLLM's built-in Document Generation skill
-(`create-docx-file`). The brief asks the agent to call it with:
+The letter matches the resume's English variety unless the client prompt asks
+for another. If mixed or neutral, US English is used. The skill never calls
+`edit-british-english` automatically; run that pass explicitly when you want
+EN-GB.
 
-| Argument | Value |
-|---|---|
-| `filename` | `Firstname-Lastname-Cover-Letter-<Company>.docx` |
-| `title` | `Cover Letter — <Role> at <Company>` |
-| `author` | Candidate's full name |
-| `content` | Finished letter; bold only on bullet lead-ins |
-| `theme` | `neutral` |
-| `margins` | `narrow` |
-| `includeTitlePage` | `false` |
+## Typical flows
 
-The tool returns a real `.docx` download card. It uses its own font (Calibri),
-standard margin presets and a small running footer; it does not expose Google
-Sans or exact 0.7in margins.
+Default pipeline:
 
-When exact formatting matters, use the manual spec instead:
+```text
+extract-job-description → assess-job-fit → write-cover-letter (questions → answers → letter) → edit-british-english
+```
 
-- Page size and margins identical to the CV (A4/US Letter; 0.6–0.7in top and
-  bottom, 0.7in sides).
-- Google Sans everywhere: body 11pt, contact block 9.5–10pt, name 16–18pt
-  Medium.
-- Three-line contact block, blank line, two-line address block, blank line,
-  then the salutation. No `To:` / `Re:` lines.
-- Single spacing (1.08–1.15), 6–8pt after paragraphs, ragged right.
-- Bold only the lead-in of the direct-match, partial-match and gap bullets, not
-  whole sentences.
-- No section headings such as MATCHES, GAPS or PARTIAL. The sequence is carried
-  by paragraphs and bullets.
-- No letterhead graphics, tables, text boxes, columns, images, headers or
-  footers.
-- File name: `Firstname-Lastname-Cover-Letter-<Company>.docx`.
-- The letter must look like a sibling of the CV: same font, margins, contact
-  block and name treatment.
+Client-prompt pipeline:
 
-Google Sans is a Google Workspace font, not a free download. Build the file in
-Google Docs and export **File → Download → Microsoft Word (.docx)**, or install
-the font locally and enable **File → Options → Save → Embed fonts in the file**.
-Without the font, Word substitutes it and the layout shifts.
+```text
+write-cover-letter { resume, jobDescription, prompt }
+   ├─ parses the prompt contract (length, salutation, headings, placeholders, footer)
+   ├─ builds Resume × JD cross-section (DIRECT / ADJACENT / GAP / UNVERIFIED)
+   ├─ resolves placeholders + audits static prompt claims
+   └─ returns the prompt brief → agent calls create-docx-file
+```
 
-## Files
-
-| File | Purpose |
-|---|---|
-| `plugin.json` | Manifest. `hubId` **must** equal the folder name (`write-cover-letter`). |
-| `handler.js` | Entrypoint: `runtime.handler(args)`, always returns a string. |
-| `README.md` | This file. Not loaded by AnythingLLM. |
-
-No `common.js`, no dependencies, no build step.
+Optionally run `cross-section-resume-jd` first and pass its output as
+`crossSection`; review the finished letter with `{ prompt, draft }`.
 
 ## Install
 
@@ -328,81 +273,66 @@ if (Test-Path $target) { Remove-Item -Recurse -Force $target }
 Copy-Item -Recurse -Force .\write-cover-letter $target
 ```
 
-On updates, copy only `handler.js` and `README.md`; AnythingLLM stores your
-saved setup values inside the installed `plugin.json`.
+On updates, copy only `handler.js` and `README.md`; AnythingLLM stores saved
+setup values inside the installed `plugin.json`.
 
 Reload AnythingLLM → **Settings → Agent Skills** → enable **Write Cover
-Letter** and **Document Generation**. Set the five contact values once in the
-Write Cover Letter setup arguments.
+Letter** and **Document Generation**. Optionally set `CANDIDATE_NAME`.
 
 ## Usage
 
-Generate:
+Client-prompt mode:
 
+```text
+@agent use write-cover-letter with this client prompt.
+Resume: <paste resume>
+Job description: <paste JD>
+Prompt: <paste the full client prompt/template>
 ```
-@agent use extract-job-description on this attached job page: <paste visible page text or URL>
 
-@agent use assess-job-fit on the extracted JD and my resume.
-Resume: <paste full resume>
-Job description: <paste the JD block>
+Review a client-prompt draft:
 
+```text
+@agent use write-cover-letter to review this draft against the same prompt, resume and JD.
+Draft: <paste letter>
+Resume: <paste resume>
+Job description: <paste JD>
+Prompt: <paste client prompt/template>
+```
+
+Default mode:
+
+```text
 @agent use write-cover-letter for this role, using the fit assessment.
 Resume: <paste full resume>
-Job description: <paste the JD block>
-Fit assessment: <paste the assess-job-fit output>
+Job description: <paste JD block>
+Fit assessment: <paste assess-job-fit output>
 ```
 
-The agent drafts the letter, creates
-`Firstname-Lastname-Cover-Letter-<Company>.docx` through Document Generation,
-and replies with the file name and download card. It should not paste the full
-letter as markdown. If it does, reply: `Create the DOCX now; do not paste the
-letter.`
+Then answer the clarification questions and call again with `clarifications`.
 
-Validate before sending:
+## Files
 
-```
-@agent use write-cover-letter to review this draft against the resume, JD and fit assessment.
+| File | Purpose |
+|---|---|
+| `plugin.json` | Manifest. `hubId` **must** equal the folder name (`write-cover-letter`). |
+| `handler.js` | Entrypoint: `runtime.handler(args)`, always returns a string. |
+| `README.md` | This document. |
 
-Draft:
-<paste the letter>
-```
-
-Running it without an assessment is supported. The skill falls back to its own
-silent MATCH / PARTIAL / GAP map from the JD and resume.
+No `common.js`, no dependencies, no build step.
 
 ## Troubleshooting
 
-- **`INPUT NEEDED`** — resume or JD is empty or still a placeholder.
-- **Agent returns a markdown letter instead of a `.docx`** — confirm
-  **Document Generation** is enabled in **Settings → Agent Skills**. The brief
-  now instructs the agent to call `create-docx-file` and not paste the letter.
-  If the model still dumps markdown, reply: `Create the DOCX now; do not paste
-  the letter.`
-- **`create-docx-file` is unavailable** — enable **Document Generation** in
-  **Settings → Agent Skills**, reload, and run the skill again. The skill tells
-  the agent not to fall back to a markdown block.
-- **DOCX formatting differs from the CV** — the built-in tool uses Calibri,
-  standard margins and a small footer. Use the manual Google Sans spec in this
-  README when exact formatting matters.
-- **Review flags "career framing"** — the resume shows 15+ years but the opening
-  does not explain the selection. Add the selective-account sentence.
-- **Review flags "role understanding"** — add a 2–3 sentence paraphrase of the
-  role's mandate and success criteria; do not copy JD sentences.
-- **Review flags "partial matches"** — add 1–3 bullets naming the tool
-  difference and the shared principle.
-- **Review flags "gaps and plan"** — name the thinnest requirement and add a
-  concrete current plan. Do not write "no gaps".
-- **Review flags "apologetic language"** — delete "although I haven't…",
-  "fast learner", "willing to learn" or "give me a chance". Keep the gap, drop
-  the apology.
-- **Review flags a number** — copy the exact figure from the resume; do not
-  round, rescale or convert currencies.
-- **Review flags the salutation** — use `Dear Hiring Team,` or
-  `Dear <Function> and hiring team,`. Remove "To whom it may concern".
-- **Review flags the header** — delete the `To:` / `Re:` label, not the address.
-  Keep two plain lines: recipient/company, then role/location.
-- **Skill not listed** — confirm `plugins\agent-skills\write-cover-letter\plugin.json`
-  exists, `hubId` matches, `active`/`imported` are true, then reload.
+- **`INPUT NEEDED`** — resume, JD, draft or prompt is empty or still a placeholder.
+- **`CLARIFICATION NEEDED`** — default mode only; answer the questions and call again with `clarifications`.
+- **Client prompt returned the default brief** — check the `prompt` parameter is present and at least 20 characters, not a placeholder.
+- **Review flags `No placeholder brackets`** — fill or omit every `[...]` block; never leave template brackets in the letter.
+- **Review flags `Prompt claims`** — rewrite or remove the unsupported static prompt sentence; use supported evidence from the cross-section.
+- **Review flags `Cross-section alignment`** — name a DIRECT capability from the cross-section and support it with the quoted evidence.
+- **Review flags `Gap honesty`** — remove the direct claim for the gap term; use only adjacent evidence or omit it.
+- **Review flags `Contact footer`** — use the resolved footer lines from the prompt contract; do not invent contact details.
+- **DOCX formatting differs from the CV** — the built-in tool uses Calibri and its own margins; use the manual spec in the brief for exact formatting.
+- **Skill not listed** — confirm `plugins\agent-skills\write-cover-letter\plugin.json` exists, `hubId` matches, `active`/`imported` are true, then reload.
 
 ## Local test
 

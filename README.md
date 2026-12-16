@@ -1,12 +1,18 @@
 # AnythingLLM Career Skills
 
-Four self-contained [AnythingLLM](https://docs.anythingllm.com/agent/custom/introduction)
+Five self-contained [AnythingLLM](https://docs.anythingllm.com/agent/custom/introduction)
 agent skills for the job-application workflow:
 
-**extract the job description → assess fit → write the cover letter → optional British English pass.**
+**cross-section resume × JD → extract the job description → assess fit → write the cover letter (default or client prompt) → optional British English pass.**
 
-- **Evidence first.** The fit assessment maps requirements to exact resume
-  evidence; the cover letter cannot invent numbers or company facts.
+- **Evidence first.** The cross-section maps every JD requirement and priority
+  to exact resume quotes with `DIRECT` / `ADJACENT` / `GAP` / `UNVERIFIED`
+  statuses; the fit assessment scores the same evidence; the cover letter
+  cannot invent numbers, tools or company facts.
+- **Client prompts are runtime input.** `write-cover-letter` accepts a
+  `prompt` from the client and parses its word range, salutation, headings,
+  placeholders, sign-off, contact footer and tone. No prompt or template is
+  hardcoded in a handler.
 - **Deterministic review.** Every skill has a review mode that re-checks the
   output against the source instead of trusting the model's self-report.
 - **Self-contained.** Each skill folder has exactly three files
@@ -18,9 +24,10 @@ agent skills for the job-application workflow:
 
 | Skill | Folder | Version | Inputs | Output |
 |---|---|---|---|---|
+| **Cross-Section Resume JD** | [`cross-section-resume-jd/`](cross-section-resume-jd/README.md) | 1.0.0 | `resume`, `jobDescription`, optional `prompt`, `clarifications`, `draft` | Resume × JD evidence matrix with exact quotes, statuses, prompt contract, placeholder resolution, claims audit, do-not-claim list; review verdict with `draft` |
 | **Extract Job Description** | [`extract-job-description/`](extract-job-description/README.md) | 1.2.0 | `url` or `pageText`, optional `draft` | Structured JD between `--- JD START ---` / `--- JD END ---`; review verdict with `draft` |
 | **Assess Job Fit** | [`assess-job-fit/`](assess-job-fit/README.md) | 1.2.0 | `resume`, `jobDescription`, optional `draft` | Evidence-based score, verdict, requirement map, gaps, red flags; review verdict with `draft` |
-| **Write Cover Letter** | [`write-cover-letter/`](write-cover-letter/README.md) | 3.2.0 | `resume`, `jobDescription`, optional `assessment`, contact values, optional `draft` | DOCX production brief; review verdict with `draft` |
+| **Write Cover Letter** | [`write-cover-letter/`](write-cover-letter/README.md) | 5.0.0 | `resume`, `jobDescription`, optional `prompt`, `crossSection`, `assessment`, `clarifications`, `candidateName`, optional `draft` | Client-prompt mode: parsed prompt contract + explicit Resume × JD cross-section + prompt-specific brief. Default mode: clarification questions first, then a 420–560 word DOCX brief starting `Dear Hiring Team,`; review verdict with `draft` |
 | **Edit British English** | [`edit-british-english/`](edit-british-english/README.md) | 1.3.0 | `text`, optional `documentType`, optional `draft` | EN-GB conversion brief; review verdict with `draft` |
 
 None of the career skills calls `edit-british-english` automatically. Their output
@@ -44,7 +51,7 @@ is neutral. Run the British pass explicitly when you want EN-GB.
 $dest = "$env:APPDATA\anythingllm-desktop\storage\plugins\agent-skills"
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 
-"assess-job-fit","extract-job-description","write-cover-letter","edit-british-english" | ForEach-Object {
+"assess-job-fit","cross-section-resume-jd","extract-job-description","write-cover-letter","edit-british-english" | ForEach-Object {
   $target = Join-Path $dest $_
   if (Test-Path $target) { Remove-Item -Recurse -Force $target }  # avoid nested folders
   Copy-Item -Recurse -Force ".\$_" $target
@@ -56,25 +63,25 @@ New-Item -ItemType Directory -Force -Path $dest | Out-Null
 ```bash
 DEST="${ANYTHINGLLM_SKILLS_DIR:-$HOME/.config/anythingllm-desktop/storage/plugins/agent-skills}"
 mkdir -p "$DEST"
-for skill in assess-job-fit extract-job-description write-cover-letter edit-british-english; do
+for skill in assess-job-fit cross-section-resume-jd extract-job-description write-cover-letter edit-british-english; do
   rm -rf "$DEST/$skill"
   cp -R "$skill" "$DEST/$skill"
 done
 ```
 
-Then reload AnythingLLM → **Settings → Agent Skills** → enable the four skills.
+Then reload AnythingLLM → **Settings → Agent Skills** → enable the five skills.
 For cover-letter DOCX output, also enable **Document Generation**.
 `/exit` any open `@agent` chat so the new handlers hot-load.
 
 ### Update without losing setup values
 
-AnythingLLM stores the five cover-letter contact values in the installed
-`plugin.json`. **Do not overwrite that file** during an update, or the values
-are cleared. Copy only the handler and docs:
+AnythingLLM stores the cover-letter `CANDIDATE_NAME` setup value in the
+installed `plugin.json`. **Do not overwrite that file** during an update, or the
+value is cleared. Copy only the handler and docs:
 
 ```powershell
 $dest = "$env:APPDATA\anythingllm-desktop\storage\plugins\agent-skills"
-"assess-job-fit","extract-job-description","write-cover-letter","edit-british-english" | ForEach-Object {
+"assess-job-fit","cross-section-resume-jd","extract-job-description","write-cover-letter","edit-british-english" | ForEach-Object {
   Copy-Item ".\$_\handler.js" "$dest\$_" -Force
   Copy-Item ".\$_\README.md" "$dest\$_" -Force
 }
@@ -82,7 +89,11 @@ $dest = "$env:APPDATA\anythingllm-desktop\storage\plugins\agent-skills"
 
 The `handler.js` and `README.md` are versioned; `plugin.json` is installed once
 and then owned by AnythingLLM. If a release adds a new parameter, back up the
-five setup values, replace `plugin.json` once, then re-enter them.
+saved setup value, replace `plugin.json` once, then re-enter it. The 5.0.0
+manifest adds `prompt` and `crossSection` (8 parameters) for client-prompt mode;
+the 4.0.0 manifest had already dropped the unused email, phone, LinkedIn and
+GitHub parameters. `cross-section-resume-jd` is a new folder — copy it in full
+and enable it.
 
 ### Remove older, unrelated skills
 
@@ -94,6 +105,40 @@ $dest = "$env:APPDATA\anythingllm-desktop\storage\plugins\agent-skills"
 ```
 
 ## Quick start
+
+### Client-prompt flow (bring your own prompt/template)
+
+```text
+@agent use write-cover-letter with this client prompt.
+Resume: <paste full resume>
+Job description: <paste full JD>
+Prompt: <paste the client prompt/template>
+```
+
+The skill returns `COVER LETTER BRIEF — CLIENT PROMPT MODE` immediately. It
+parses the prompt's word range, salutation, headings, placeholders, sign-off and
+contact footer, then embeds a visible **Resume × JD cross-section** mapping each
+JD requirement and priority to exact resume evidence as `DIRECT`, `ADJACENT`,
+`GAP` or `UNVERIFIED`. The agent follows the client prompt's template and
+delivers the letter as a `.docx` (or the format the prompt requests).
+
+Optionally generate the cross-section explicitly first, or review the draft
+against the same prompt:
+
+```text
+@agent use cross-section-resume-jd on my resume, this JD and this prompt.
+Resume: <paste resume>
+Job description: <paste JD>
+Prompt: <paste client prompt/template>
+
+@agent use write-cover-letter to review this draft against the same prompt, resume and JD.
+Draft: <paste finished letter>
+Resume: <paste resume>
+Job description: <paste JD>
+Prompt: <paste client prompt/template>
+```
+
+### Default flow (no client prompt)
 
 ```text
 @agent use extract-job-description on https://example.com/jobs/senior-platform-architect
@@ -116,6 +161,17 @@ Job description: <paste JD block>
 Assessment: <paste assess-job-fit output>
 ```
 
+The skill replies with `CLARIFICATION NEEDED` and questions about gaps, partial
+matches and any missing details. Answer them, then call it again:
+
+```text
+@agent use write-cover-letter again with my answers.
+Resume: <paste resume>
+Job description: <paste JD block>
+Assessment: <paste assess-job-fit output>
+Clarifications: <paste your numbered answers>
+```
+
 Optionally finish with an explicit British English pass:
 
 ```text
@@ -124,7 +180,46 @@ Optionally finish with an explicit British English pass:
 
 ## Skill reference
 
-### 1. Extract Job Description
+### 1. Cross-Section Resume JD
+
+```json
+{ "resume": "<full resume>", "jobDescription": "<full JD>", "prompt": "<optional client prompt/template>" }
+```
+
+Returns a deterministic **resume (candidate context) × JD (role context)**
+evidence map:
+
+- **Context snapshot** — role, company, employment type, work mode, location,
+  seniority, domain; candidate location and merged experience years.
+- **Client prompt contract** — parsed word range, salutation (bracket
+  alternatives resolved to a safe fallback), sign-off, headings in order,
+  candidate name and resolved contact footer.
+- **Requirement cross-section** — one row per JD requirement:
+  `| JD requirement | Resume evidence | Status | How to use |`.
+  `DIRECT` quotes exact resume proof; `ADJACENT` names the sibling capability
+  and the missing tool; `GAP` has no evidence and goes on the do-not-claim list;
+  `UNVERIFIED` means the resume cannot prove it. Comma- or `and`-separated
+  requirement lists are split into individual rows when both sides are
+  recognised skills (so `Terraform and FinOps` becomes a Terraform row and a
+  FinOps row). If a requirement still mixes direct, adjacent and missing terms,
+  the row is `ADJACENT` and the bridge names each part. Every gap term and every
+  only-adjacent tool goes on the do-not-claim list.
+- **JD priorities × resume evidence** — responsibilities and mission lines
+  mapped the same way, so role-understanding sections are grounded.
+- **Prompt placeholder resolution** — every `[...]` block is `RESOLVED` (value +
+  source), `INSTRUCTION` (written from the cross-section), `OPTIONAL MISSING`
+  (omit) or `NEEDS CLARIFICATION`.
+- **Prompt claims audit** — static first-person sentences in the prompt that
+  make verifiable claims are checked against resume/clarification keywords and
+  marked `SUPPORTED` or `NOT EVIDENCED`.
+- **Do-not-claim list** and **strongest evidence to lead with**.
+
+Pass the whole output to `write-cover-letter` as `crossSection` (it is also
+computed internally when omitted). Review mode (`draft` + the same sources)
+checks exact resume quotes, requirement coverage, status honesty (no GAP → DIRECT
+upgrades), prompt claims, unresolved placeholders and prompt contract carry-over.
+
+### 2. Extract Job Description
 
 ```json
 { "url": "https://example.com/jobs/senior-platform-architect" }
@@ -176,7 +271,7 @@ or paste the visible page text/HTML:
   missing-field accuracy and missing-field completeness. Paraphrasing,
   invented lines, shifted dates and currency swaps block approval.
 
-### 2. Assess Job Fit
+### 3. Assess Job Fit
 
 ```json
 { "resume": "<full resume>", "jobDescription": "<full JD>" }
@@ -224,80 +319,122 @@ conservative; it is not a probability of being hired.
 | 45–59 | `STRETCH` | Apply only with evidence outside the resume |
 | 0–44 | `NOT YET` | Hold; target a closer role |
 
-### 3. Write Cover Letter
+### 4. Write Cover Letter
 
-Produces a one-page letter in five moves:
+Two modes, chosen by whether `prompt` is supplied.
+
+#### Client-prompt mode (`prompt` supplied)
+
+The client prompt is runtime input, never hardcoded. The skill parses its word
+range, salutation, sign-off, headings and `[...]` placeholders; resolves role,
+company, location and contact placeholders from the resume/JD/clarifications;
+audits static prompt claims; and builds an explicit **Resume × JD cross-section**
+(`DIRECT` / `ADJACENT` / `GAP` / `UNVERIFIED` with exact resume quotes). The
+brief tells the agent that the prompt controls format, structure, tone and
+length, while the resume and JD control every fact — the default 420–560 word
+template and clarification gate do not apply. An optional `crossSection` input
+from `cross-section-resume-jd` is embedded as the authoritative map.
+
+Prompt-mode review (`draft` + `prompt`) checks the prompt's word range,
+resolved salutation, sign-off, signature, required headings in order, unresolved
+`[...]` placeholders, contact footer accuracy, prompt-claim misuse,
+cross-section alignment, gap/adjacent honesty, tool grounding, clichés,
+speculation, apologetic language, zero-fabrication numbers, structure and
+readability. The full contract is in
+[`write-cover-letter/README.md`](write-cover-letter/README.md).
+
+#### Default mode (no `prompt`)
+
+**Asks before it writes.** The first generation call returns
+`COVER LETTER SKILL - CLARIFICATION NEEDED` with targeted questions instead of
+guessing. Questions cover:
+
+- **Gaps** — requirements with no resume evidence, taken from the supplied
+  assessment (`[GAP]` / `[UNVERIFIED]`) or from a lightweight JD-vs-resume scan
+  when no assessment is supplied. The question asks about direct experience
+  outside the resume and the concrete current plan (course, certification,
+  project, pairing or study path) the letter should name.
+- **Partial matches** — `[PARTIAL]` requirements or requirements with only
+  adjacent evidence. The question asks whether the missing part was used
+  directly and what plan, if any, applies.
+- **Missing details** — a company name, exact role title or sign-off name the
+  inputs do not state.
+- **Thinnest area and plan** — when no gap is detected, the skill still asks
+  which requirement is thinnest and what plan should be named.
+
+Every gap/partial question tells the user to write "no plan" if they have no
+current plan; the letter then names the gap without inventing one. Answers are
+passed back in `clarifications` and become authoritative candidate-supplied
+facts (including any numbers). A placeholder answer is rejected with
+`CLARIFICATION NEEDED` again.
+
+Once clarifications are supplied, the brief asks for a one-page letter in five
+moves:
 
 1. **Career frame** — a 20+ year CV is deliberately selective; the letter
    focuses on the experience that maps to the role's scope. This is a strength,
    not an apology.
 2. **Role understanding** — what the job is asking, in the candidate's own words.
-3. **Direct matches** — three or four bold bullets with proven resume evidence.
+3. **Direct matches** — three or four bold bullets with proven resume evidence
+   (or direct experience the candidate confirmed).
 4. **Partial matches** — the toolset differs, but the principle transfers. The
    difference is named honestly; the exact tool is never implied.
-5. **Gaps and plan** — the requirement where evidence is thinnest, plus a
-   concrete current plan (course, certification, project, pairing).
+5. **Gaps and plan** — the requirement where evidence is thinnest, plus only the
+   concrete plan the candidate confirmed in the clarifications (course,
+   certification, project, pairing or study path), or the gap named plainly when
+   they said there is no plan.
 
 The gap section is mandatory: `No gaps`, `100% match` and `all requirements met`
-fail review. An honest development plan is allowed; an apology or "fast learner"
-is not. Company-directed promises and invented company problems are banned.
+fail review. An honest, candidate-confirmed plan is allowed; an invented plan,
+an apology or "fast learner" is not. Company-directed promises and invented
+company problems are banned.
 
 The default deliverable is a real `.docx` through AnythingLLM's built-in
 **Document Generation** skill (`create-docx-file`), not a markdown block. A
 manual Google Sans spec is appended for hand-built files. See
 [DOCX formatting](#docx-formatting).
 
-Review mode checks word count, career framing, role understanding, direct /
-partial / gap coverage, the gap plan, clichés, speculation, apologetic language,
-assessment alignment, salutation, sign-off, address lines, contact block,
+Default review mode checks word count, career framing, role understanding,
+direct / partial / gap coverage, the gap plan, clichés, speculation, apologetic
+language, assessment alignment, opening, salutation, sign-off, structure,
 fabricated numbers and readability. A review without a resume fails: the
 zero-fabrication check cannot run.
 
-#### Contact block and address
+#### Opening and sign-off — no letterhead
 
-The header is fixed at three lines, then a two-line plain address block and a
-salutation:
+The letter starts directly with `Dear Hiring Team,` and ends with the sign-off:
 
 ```text
+Dear Hiring Team,
+
+...
+
+Sincerely,
 Jane Smith
-jane@example.com | +1 555 010 0000
-linkedin.com/in/janesmith | github.com/janedoe
-
-the CTO and hiring team, Clearer.io
-Staff AI Engineer, Agentic Systems — Remote (UK or Ireland)
-
-Dear CTO and hiring team,
 ```
 
-- Name; Email | Mobile; LinkedIn | GitHub.
-- Missing values are omitted, never invented. Invalid URLs are dropped and
-  reported in the brief.
-- Profile URLs are normalised and percent-encoded when needed:
-  `https://www.linkedin.com/in/jane/` → `linkedin.com/in/jane`;
-  `linkedin.com/in/josé-garcía` → `linkedin.com/in/jos%C3%A9-garc%C3%ADa`.
-  Bare handles are accepted.
-- The first address line is recipient/company (`Hiring Team, <Company>` when the
-  JD does not name a function). The second is the exact role title, plus the
-  location only when the JD states it. No `To:` / `Re:` / `Subject:` labels and
-  no merged line.
-- If the JD names a function, the salutation may be `Dear CTO and hiring team,`;
-  otherwise use `Dear Hiring Team,`. The opening sentence also names the role
-  and company. Never `To whom it may concern`, `Dear Sir/Madam`, or an invented
-  name.
+- No candidate name, contact block, address block, headline, date or
+  `To:` / `Re:` / `Subject:` / `Attn:` line before the salutation.
+- The salutation is always exactly `Dear Hiring Team,` — never a named person,
+  a function such as `Dear CTO and hiring team,`, `To whom it may concern` or
+  `Dear Sir/Madam`.
+- The opening sentence still names the role and company, using the JD or the
+  candidate's clarifications.
+- The candidate's name appears only in the sign-off (and the DOCX file name and
+  author metadata). Missing company, role or sign-off name is asked as a
+  clarification question, never guessed.
+- Sign off with `Sincerely,` and the candidate's full name on its own line.
 
 #### Setup arguments
 
-Set these once in AnythingLLM; per-call parameters override them.
+Set this once in AnythingLLM; the per-call `candidateName` parameter overrides
+it.
 
 | Setup arg | Example |
 |---|---|
 | `CANDIDATE_NAME` | `Jane Smith` |
-| `CANDIDATE_EMAIL` | `jane@example.com` |
-| `CANDIDATE_PHONE` | `+1 555 010 0000` |
-| `LINKEDIN_URL` | `linkedin.com/in/janesmith` |
-| `GITHUB_URL` | `github.com/janedoe` |
 
-### 4. Edit British English
+### 5. Edit British English
 
 Explicit, opt-in EN-GB pass for email, CV, cover letter, proposal, chat message,
 blog post or web copy. It changes spelling (`organise`, `colour`, `centre`),
@@ -325,22 +462,25 @@ currency, forced Britishisms, hyperbole, salutation and sign-off. Returns
 
 ## Contracts
 
-All four skills follow the official AnythingLLM custom-skill contract:
+All five skills follow the official AnythingLLM custom-skill contract:
 
 - folder name **=** `hubId` in `plugin.json`;
 - `plugin.json` with `schema: "skill-1.0.0"`, `active`, `imported: true`,
   `entrypoint { file: "handler.js", params }`;
 - `handler.js` exports `runtime.handler`, accepts one object argument, always
   returns a **string**, and wraps everything in `try/catch`;
-- `write-cover-letter` uses `setup_args` for the five contact values;
-  `assess-job-fit`, `edit-british-english` and `extract-job-description` need no setup.
+- `write-cover-letter` uses `setup_args` for `CANDIDATE_NAME`;
+  `assess-job-fit`, `cross-section-resume-jd`, `edit-british-english` and
+  `extract-job-description` need no setup.
 
 The fixed-shape contracts between skills:
 
 | Producer | Consumer | Contract |
 |---|---|---|
 | `extract-job-description` | `assess-job-fit`, `write-cover-letter` | Copy only the text between `--- JD START ---` and `--- JD END ---` into `jobDescription`. |
-| `assess-job-fit` | `write-cover-letter` | Pass the whole assessment as `assessment`. Its `[MET]` / `[PARTIAL]` / `[GAP]` map is authoritative. |
+| `cross-section-resume-jd` | `write-cover-letter` | Pass the whole cross-section as `crossSection`, the client prompt as `prompt`, and the original `resume` + `jobDescription`. |
+| `assess-job-fit` | `write-cover-letter` | Pass the whole assessment as `assessment`. Its `[MET]` / `[PARTIAL]` / `[GAP]` map is authoritative in default mode. |
+| Client prompt | `cross-section-resume-jd`, `write-cover-letter` | Pass the prompt/template verbatim as `prompt`; it controls format, structure, tone, length and template, never facts. |
 | Any review | The next revision | Apply the `FIX LIST`, keep everything that passes, and call the same skill again with the corrected `draft` and the same source. |
 
 Reference: [Developer Guide](https://docs.anythingllm.com/agent/custom/developer-guide) ·
@@ -362,6 +502,10 @@ anythingllm-skills/
 ├── .gitignore
 ├── .github/workflows/test.yml
 ├── assess-job-fit/
+│   ├── handler.js
+│   ├── plugin.json
+│   └── README.md
+├── cross-section-resume-jd/
 │   ├── handler.js
 │   ├── plugin.json
 │   └── README.md
@@ -395,11 +539,15 @@ The built-in tool uses its own font (Calibri), standard margin presets and a
 small footer. The Google Sans spec is the manual path when exact formatting
 matters.
 
-| Element | Cover letter |
+The table below is the **default-mode** layout. In client-prompt mode the
+client prompt controls the salutation, headings, bold labels, template blocks
+and contact footer; the agent follows that template instead.
+
+| Element | Default cover letter |
 |---|---|
 | Font | Google Sans everywhere |
-| Name | 16–18pt Medium |
-| Body | 11pt, line spacing 1.08–1.15 |
+| Opening | first line is `Dear Hiring Team,` — no name, contact block, address block, headline or date |
+| Body | 11pt, line spacing 1.08–1.15 (sign-off name 11pt) |
 | Margins | 0.6–0.7in top/bottom, 0.7in sides |
 | Headings | none inside the letter |
 | Layout | single column, no tables/text boxes/images |
@@ -421,18 +569,34 @@ node .\tests\skills.test.js
 
 The suite mocks the AnythingLLM runtime and `fetch()`. It asserts manifest
 validity, JSON-LD and plain-text JD extraction, verbatim fallback, fetch guards,
-fit scoring, requirement evidence, gap and red-flag detection, cover-letter DOCX
-output contract, career framing, role understanding, direct/partial/gap coverage,
-gap plans, contact-block normalisation, header formatting, review approval and
-failure paths (clichés, missing career frame, missing role understanding,
-apologetic language, no-gap claims, speculation, fabricated numbers and units,
-invented JD fields, merged lines, dropped dates, US spellings, changed currency,
-forced Britishisms, inflated fit scores and invented evidence).
+fit scoring, requirement evidence, gap and red-flag detection, cover-letter
+clarification gate (gap, partial-match, missing-detail and thinnest-area
+questions), clarification answers as facts, direct `Dear Hiring Team,` opening,
+no letterhead rejection, DOCX output contract, career framing, role
+understanding, direct/partial/gap coverage, gap plans and explicit no-plan
+answers, review approval and failure paths (clichés, missing career frame,
+missing role understanding, apologetic language, no-gap claims, speculation,
+fabricated numbers and units, numbers allowed only via clarifications, invented
+JD fields, header blocks before the salutation, non-universal salutations,
+dropped dates, US spellings, changed currency, forced Britishisms, inflated fit
+scores and invented evidence).
+
+It also covers the client-prompt and cross-section capabilities: runtime prompt
+parsing (word range, salutation alternatives, headings, sign-off), placeholder
+resolution and clarification fallback, exact resume quotes in the Resume × JD
+matrix, `DIRECT` / `ADJACENT` / `GAP` statuses, prompt claims audit, no hardcoded
+prompt text (source-level assertion), a second different prompt producing a
+different contract, prompt-mode review failures (unresolved placeholder, wrong
+word range, missing heading, wrong salutation, invented metric, gap or
+adjacent-only tool claimed as direct, invented tool/technology, invented
+contact, unsupported prompt claim copied) and cross-section review failures
+(fabricated quote, inflated status, dropped requirement row, unsupported claim
+promoted to supported).
 
 The regression block at the end of the suite covers the specific failure modes
-fixed in 1.1.0–3.2.0: unit and occurrence changes, education-year inflation,
+fixed in 1.1.0–5.0.0: unit and occurrence changes, education-year inflation,
 single open date ranges, inverted `[MET]` claims, escaped evidence quotes,
-profile URL truncation, assessment-gap coverage, SSRF/redirect guards,
+assessment-gap coverage, clarification gating, SSRF/redirect guards,
 form-wrapped pages, multi-posting JSON-LD, role shortening, negated work modes,
 benefits-as-salary and non-English pastes.
 
@@ -475,6 +639,7 @@ See [SECURITY.md](SECURITY.md) for reporting.
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-16 | `cross-section-resume-jd` 1.0.0 · `write-cover-letter` 5.0.0 | New Resume × JD cross-section skill: deterministic evidence matrix with exact resume quotes, `DIRECT` / `ADJACENT` / `GAP` / `UNVERIFIED` statuses, JD priority mapping, client-prompt contract parsing, placeholder resolution, prompt claims audit and do-not-claim list. `write-cover-letter` gains client-prompt mode (`prompt` + optional `crossSection`): runtime prompt controls format, structure, tone, salutation, headings and word range, never facts; explicit cross-section in every brief; prompt-specific review; default mode preserved. |
 | 2026-12-14 | `assess-job-fit` 1.2.0 · `edit-british-english` 1.3.0 · `extract-job-description` 1.2.0 · `write-cover-letter` 3.2.0 | Initial public check-in. Verb-first skill rename; evidence and date fixes, unit/currency-aware number checks, review-map inversion checks, SSRF and fetch hardening, multi-posting JSON-LD selection, profile URL handling, assessment-gap blocking, document and test suite refresh. |
 
 See [CHANGELOG.md](CHANGELOG.md) for the detailed list.
